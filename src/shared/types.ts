@@ -133,7 +133,9 @@ export interface AuditEntry {
   note?: string;
 }
 
-export type ProviderName = 'mock' | 'gemini' | 'anthropic' | 'openai' | 'ollama';
+export type ProviderName = 'mock' | 'gemini' | 'anthropic' | 'openai' | 'ollama' | 'claude-code' | 'codex';
+
+export type CliProviderName = 'claude-code' | 'codex';
 
 export const PROVIDERS: Array<{ id: ProviderName; label: string; needsKey: boolean }> = [
   { id: 'mock', label: 'Scripted (offline demo)', needsKey: false },
@@ -141,6 +143,8 @@ export const PROVIDERS: Array<{ id: ProviderName; label: string; needsKey: boole
   { id: 'anthropic', label: 'Anthropic Claude', needsKey: true },
   { id: 'openai', label: 'OpenAI-compatible endpoint', needsKey: false },
   { id: 'ollama', label: 'Ollama (local)', needsKey: false },
+  { id: 'claude-code', label: 'Claude Code (your Claude plan)', needsKey: false },
+  { id: 'codex', label: 'Codex CLI (your ChatGPT plan)', needsKey: false },
 ];
 
 export interface Settings {
@@ -245,6 +249,8 @@ export const MODEL_SUGGESTIONS: Record<ProviderName, readonly string[]> = {
   anthropic: ANTHROPIC_MODELS,
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o-mini'],
   ollama: ['qwen2.5-coder', 'qwen3-coder', 'llama3.1', 'codellama'],
+  'claude-code': ['sonnet', 'opus', 'haiku', ...ANTHROPIC_MODELS],
+  codex: ['default'],
 };
 
 export const DEFAULT_MODELS: Record<ProviderName, string> = {
@@ -253,6 +259,8 @@ export const DEFAULT_MODELS: Record<ProviderName, string> = {
   anthropic: 'claude-sonnet-5-5',
   openai: 'gpt-4.1-mini',
   ollama: 'qwen2.5-coder',
+  'claude-code': 'sonnet',
+  codex: 'default',
 };
 
 export const DEFAULT_SETTINGS: Settings = {

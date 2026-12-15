@@ -106,6 +106,7 @@ const api: KingoloApi = {
     update: (patch) => ipcRenderer.invoke('settings:update', patch),
     setApiKey: (key, provider) => ipcRenderer.invoke('settings:setKey', key, provider),
     clearApiKey: (provider) => ipcRenderer.invoke('settings:clearKey', provider),
+    cliStatus: (provider) => ipcRenderer.invoke('settings:cliStatus', provider),
   },
   orchestrator: {
     start: (request) => ipcRenderer.invoke('orch:start', request),

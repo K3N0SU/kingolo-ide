@@ -27,8 +27,7 @@ import type {
   TestFramework,
   TestItem,
   TestProject,
-  TestRunResult,
-} from './types';
+  TestRunResult, CliProviderName } from './types';
 
 export interface Range0 {
   start: { line: number; character: number };
@@ -227,6 +226,7 @@ export interface KingoloApi {
     update(patch: Partial<Settings>): Promise<PublicSettings>;
     setApiKey(key: string, provider?: ProviderName): Promise<PublicSettings>;
     clearApiKey(provider?: ProviderName): Promise<PublicSettings>;
+    cliStatus(provider: CliProviderName): Promise<{ ok: boolean; detail: string }>;
   };
   orchestrator: {
     start(request: string): Promise<string>;

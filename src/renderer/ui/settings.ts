@@ -410,7 +410,16 @@ export class SettingsPage {
       provider.value = p;
       if (document.activeElement !== model) model.value = this.s.model;
       datalist.replaceChildren(...MODEL_SUGGESTIONS[p].map((m) => h('option', { value: m })));
-      modelDesc.textContent = p === 'mock' ? 'The scripted provider replays canned answers and ignores the model.' : p === 'anthropic' ? 'Model id, for example claude-sonnet-5-5.' : 'Any model id the provider accepts. Pick from the list or type your own.';
+      modelDesc.textContent =
+        p === 'mock'
+          ? 'The scripted provider replays canned answers and ignores the model.'
+          : p === 'anthropic'
+            ? 'Model id, for example claude-sonnet-5-5.'
+            : p === 'claude-code'
+              ? 'sonnet, opus, haiku or a full model id. Your Claude plan decides which models you can use.'
+              : p === 'codex'
+                ? 'Leave as default to use the model Codex picks for your ChatGPT plan, or type a model id.'
+                : 'Any model id the provider accepts. Pick from the list or type your own.';
     });
 
     const keyRows = KEYED_PROVIDERS.map((p) => this.keyRow(p));
@@ -423,6 +432,9 @@ export class SettingsPage {
       'models',
       this.row('models', 'Provider', 'Used for chat, agents and inline completions. Switching restores the model you last used with that provider.', provider, ['provider']),
       modelRow,
+      h('div', { class: 'set-sub' }, 'Subscriptions'),
+      this.cliRow('claude-code'),
+      this.cliRow('codex'),
       h('div', { class: 'set-sub' }, 'API keys'),
       encryption,
       ...keyRows,
@@ -434,6 +446,32 @@ export class SettingsPage {
       this.number('models', 'completionDelayMs', 'Completion delay', 'How long to wait after you stop typing before asking for a suggestion.', 100, 2000, 50, 'ms', () => !this.s.inlineCompletions),
       this.toggle('models', 'nextEditPredictions', 'Next edit predictions', 'Suggest the next change elsewhere in the file after you make an edit.'),
     );
+  }
+
+  private cliRow(p: 'claude-code' | 'codex'): HTMLElement {
+    const info = PROVIDERS.find((x) => x.id === p)!;
+    const status = h('span', { class: 'set-chip' }, 'Not checked');
+    const check = h('button', { class: 'btn small' }, 'Check sign-in');
+    const desc =
+      p === 'claude-code'
+        ? 'Runs your installed Claude Code with your own sign-in, so usage comes out of your Claude Pro or Max plan instead of an API bill. Install with "npm install -g @anthropic-ai/claude-code" and sign in by running "claude". Anthropic\u2019s terms limit using consumer plans through other apps, so this is at your own risk.'
+        : 'Runs your installed Codex CLI with your own sign-in, so usage comes out of your ChatGPT plan. Install with "npm install -g @openai/codex" and sign in with "codex login".';
+    const rowEl = this.row('models', info.label, desc, h('div', { class: 'set-inline' }, check), [], { extra: 'subscription plan login sign in cli' });
+    rowEl.querySelector('.set-label')!.append(status);
+    check.addEventListener('click', async () => {
+      check.disabled = true;
+      status.textContent = 'Checking\u2026';
+      try {
+        const r = await api().settings.cliStatus(p);
+        status.textContent = r.ok ? 'Signed in' : 'Not ready';
+        status.classList.toggle('ok', r.ok);
+        status.title = r.detail;
+        toast(r.detail);
+      } finally {
+        check.disabled = false;
+      }
+    });
+    return rowEl;
   }
 
   private keyRow(p: ProviderName): HTMLElement {

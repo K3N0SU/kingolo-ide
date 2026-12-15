@@ -101,8 +101,12 @@ Kingolo IDE is a desktop code editor built on Electron, Monaco and xterm.js. It 
 | Anthropic | An API key. Default model `claude-sonnet-5-5`. |
 | OpenAI-compatible | A base URL and, if the server needs one, a key. Works with OpenAI and with local servers that speak the same API. |
 | Ollama | A running Ollama server. Default model `qwen2.5-coder`. |
+| Claude Code (your Claude plan) | Claude Code installed and signed in with your Claude Pro or Max account. Runs `claude -p` with its own tools turned off, so the IDE's tools, approvals and diffs still apply. Default model `sonnet`. Anthropic's terms limit using consumer plans through other apps, so this is at your own risk. |
+| Codex CLI (your ChatGPT plan) | The Codex CLI installed and signed in with `codex login`. Runs `codex exec` in a read-only sandbox. Default model is whatever Codex picks for your plan. |
 
 Pick the provider and model in Settings. Each provider remembers its own model. Prices per model for the cost display are editable.
+
+The two subscription providers do not use an API key. The IDE starts the installed command line tool for each model turn, sends the conversation and a description of the IDE's tools on stdin, and reads tool calls back from a `<tool_calls>` block in the reply. Settings has a Check sign-in button for each one.
 
 ## Setup
 
@@ -168,11 +172,11 @@ The full list, searchable, is under Ctrl+Alt+K in the app. The most used ones:
 
 ## Tests
 
-`npm test` runs 304 tests in 31 files. They cover the scheduler, orchestrator and permissions; real builds and tests of the example repos in git worktrees; the chat service in all three modes, checkpoints, memory, delegation and the verify loop; model provider request and response mapping; the language server client against the real `tsc --lsp`; the Node debugger against real `node --inspect` processes; MCP against a real stdio server; test discovery, result and coverage parsing against real `node --test` runs; the deobfuscation passes against code from `javascript-obfuscator`; the class file parser; next edit prediction; keyboard shortcut parsing; and the settings, welcome and shortcut pages.
+`npm test` runs 313 tests in 32 files. They cover the scheduler, orchestrator and permissions; real builds and tests of the example repos in git worktrees; the chat service in all three modes, checkpoints, memory, delegation and the verify loop; model provider request and response mapping, including the Claude Code and Codex command lines and the tool call protocol; the language server client against the real `tsc --lsp`; the Node debugger against real `node --inspect` processes; MCP against a real stdio server; test discovery, result and coverage parsing against real `node --test` runs; the deobfuscation passes against code from `javascript-obfuscator`; the class file parser; next edit prediction; keyboard shortcut parsing; and the settings, welcome and shortcut pages.
 
 ## Limitations
 
-- Live model providers are not tested against the real services, because no API keys were available. Their request and response mapping is unit tested and everything else was run with the scripted provider.
+- The API key providers are not tested against the real services, because no API keys were available. Their request and response mapping is unit tested and everything else was run with the scripted provider. The Claude Code provider was run against a signed-in Claude Code for a two-turn tool call round trip. The Codex provider was not run against a real Codex install.
 - The debugger supports Node.js only, without source maps. Attaching to a running process can only disconnect, not stop it.
 - MCP servers are stdio only.
 - The Python language server was not installed on the development machine, so that path is untested. `tsc --lsp` returns no document highlights.

@@ -20,6 +20,7 @@ import { Orchestrator } from './orchestrator/orchestrator';
 import { PermissionGate } from './orchestrator/permissions';
 import type { ModelProvider } from './orchestrator/provider';
 import { createProvider } from './orchestrator/providers';
+import { cliSignInStatus } from './orchestrator/providers/cli';
 import { ensureContainer, execArgs, readDevContainer, sshArgs } from './services/devcontainer';
 import * as git from './services/git';
 import { LocalHistory } from './services/history';
@@ -289,6 +290,7 @@ app.whenReady().then(() => {
     settings.setApiKey(key, provider);
     return settings.getPublic();
   });
+  ipcMain.handle('settings:cliStatus', (_e, provider: 'claude-code' | 'codex') => cliSignInStatus(provider === 'codex' ? 'codex' : 'claude-code'));
   ipcMain.handle('settings:clearKey', (_e, provider?: ProviderName) => {
     settings.clearApiKey(provider);
     return settings.getPublic();
