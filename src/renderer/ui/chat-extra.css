@@ -1,0 +1,97 @@
+.cp-menu {
+  position: fixed;
+  z-index: 60;
+  width: 300px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.cp-menu-title {
+  padding: 4px 8px 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.cp-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.cp-item:hover {
+  background: var(--bg-4);
+}
+.cp-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-meta {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.cp-empty {
+  padding: 8px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+.plan-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-3);
+}
+.has-badge {
+  position: relative;
+}
+.has-badge::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.activity-dot {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  display: none;
+}
+.activity-dot.paused {
+  background: var(--amber);
+}
+.debug-status {
+  color: var(--amber);
+}
+.statusbar .status-item.off {
+  opacity: 0.6;
+}
+.debug-console-host {
+  height: 100%;
+}

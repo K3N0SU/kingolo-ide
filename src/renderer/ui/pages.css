@@ -742,6 +742,7 @@
 .wel-page,
 .kbd-page {
   overflow-y: auto;
+  container-type: inline-size;
 }
 .wel-inner {
   max-width: 980px;
@@ -771,10 +772,13 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 48px;
 }
-@media (max-width: 760px) {
+@container (max-width: 860px) {
   .wel-columns {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
+  }
+  .wel-inner {
+    padding: 40px 32px 32px;
   }
 }
 .wel-heading {
@@ -1021,4 +1025,25 @@
 }
 .set-sub[hidden] {
   display: none;
+}
+.set-scroll {
+  container-type: inline-size;
+}
+.set-control select,
+.set-control .input {
+  max-width: 100%;
+}
+@container (max-width: 640px) {
+  .set-row,
+  .set-row.key {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .set-content {
+    padding: 8px 22px 60px;
+  }
+}
+@media (max-width: 1500px) {
+  .set-nav {
+    width: 190px;
+  }
 }

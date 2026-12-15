@@ -27,7 +27,7 @@ export class ShortcutsPage {
 
   constructor(groups: ShortcutGroup[]) {
     this.groups = groups;
-    this.search = h('input', { class: 'input kbd-search-input', type: 'search', placeholder: 'Search by action or key, for example "terminal" or "ctrl+p"', spellcheck: 'false', 'aria-label': 'Search shortcuts' });
+    this.search = h('input', { class: 'input kbd-search-input', type: 'search', placeholder: 'Search actions or keys, like ctrl+p', spellcheck: 'false', 'aria-label': 'Search shortcuts' });
     this.list = h('div', { class: 'kbd-groups' });
     this.search.addEventListener('input', () => this.render());
     this.search.addEventListener('keydown', (e) => {

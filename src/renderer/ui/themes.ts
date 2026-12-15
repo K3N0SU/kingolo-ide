@@ -184,7 +184,7 @@ export function terminalTheme(name: ThemeName): Record<string, string> {
     case 'glass':
       return {
         ...ANSI_DARK,
-        background: '#0e1126',
+        background: '#00000000',
         foreground: '#e6e9f5',
         cursor: '#a9bcff',
         cursorAccent: '#0e1126',

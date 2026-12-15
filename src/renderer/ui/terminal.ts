@@ -27,6 +27,18 @@ export class TerminalView {
   private readonly sessions: Session[] = [];
   private active: Session | null = null;
   private listening = false;
+  private theme: Record<string, string> = THEME;
+  private fontSize = 12.5;
+
+  setAppearance(theme: Record<string, string>, fontSize: number): void {
+    this.theme = theme;
+    this.fontSize = fontSize;
+    for (const s of this.sessions) {
+      s.term.options.theme = theme;
+      s.term.options.fontSize = fontSize;
+    }
+    this.layout();
+  }
   backend: 'pty' | 'pipe' | null = null;
   onNewProfile: () => void = () => {};
 
@@ -58,7 +70,7 @@ export class TerminalView {
     this.listen();
     const host = h('div', { class: 'term-pane' });
     this.stack.append(host);
-    const term = new Terminal({ fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace', fontSize: 12.5, lineHeight: 1.25, cursorBlink: true, theme: THEME });
+    const term = new Terminal({ fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace', fontSize: this.fontSize, lineHeight: 1.25, cursorBlink: true, theme: this.theme, allowTransparency: true });
     const fit = new FitAddon();
     term.loadAddon(fit);
     const s: Session = { title, term, fit, host, id: null };
@@ -86,6 +98,7 @@ export class TerminalView {
 
   private select(s: Session): void {
     this.active = s;
+    if (s.id !== null) api().terminal.focus(s.id);
     for (const x of this.sessions) x.host.style.display = x === s ? 'block' : 'none';
     this.renderStrip();
     requestAnimationFrame(() => this.layout());

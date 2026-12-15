@@ -1,8 +1,8 @@
-import type { TestItem, TestProject, TestResult, TestRunResult } from '../../shared/types';
+import type { FileCoverage, TestItem, TestProject, TestResult, TestRunResult } from '../../shared/types';
 import { api, basename, clear, h, icon, toast } from './dom';
 import type { TestMark } from './editor';
 
-type State = { status: TestMark['status']; message?: string; durationMs?: number };
+type State = { status: TestMark['status']; message?: string; durationMs?: number; flaky?: boolean };
 
 const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
 
@@ -26,6 +26,17 @@ export class TestExplorer {
   private readonly collapsed = new Set<string>();
   private readonly running = new Map<string, string>();
   private filter = '';
+  private watching = false;
+  private watchTimer = 0;
+  private readonly watchQueue = new Set<string>();
+  private readonly watchBtn: HTMLButtonElement;
+  private readonly covBtn: HTMLButtonElement;
+  private readonly stopBtn: HTMLButtonElement;
+  private coverageOn = true;
+  onCoverage: (list: FileCoverage[]) => void = () => {};
+  onCoverageToggle: (on: boolean) => void = () => {};
+  onWatchToggle: (on: boolean) => void = () => {};
+  onWriteTests: (file: string) => void = () => {};
   onOpen: (file: string, line: number) => void = () => {};
   onMarks: (file: string, marks: TestMark[]) => void = () => {};
   onFix: (item: TestItem, message: string, command: string) => void = () => {};
@@ -40,6 +51,10 @@ export class TestExplorer {
       this.filter = filter.value.trim().toLowerCase();
       this.render();
     });
+    this.watchBtn = h('button', { class: 'icon-btn', title: 'Watch mode: rerun affected tests on save (Ctrl+Alt+W)', onclick: () => this.setWatch(!this.watching, true) }, icon('watch', 13));
+    this.covBtn = h('button', { class: 'icon-btn', title: 'Show coverage in the editor (Ctrl+Alt+C)', onclick: () => this.setCoverage(!this.coverageOn, true) }, icon('coverage', 13));
+    this.stopBtn = h('button', { class: 'icon-btn', title: 'Stop running tests', onclick: () => this.cancelAll() }, icon('stop', 13));
+    this.stopBtn.style.display = 'none';
     this.el = h(
       'div',
       { class: 'side-view' },
@@ -50,7 +65,10 @@ export class TestExplorer {
         h(
           'span',
           { class: 'side-actions' },
-          h('button', { class: 'icon-btn', title: 'Run all tests', onclick: () => void this.runAll() }, icon('play', 13)),
+          this.stopBtn,
+          this.watchBtn,
+          this.covBtn,
+          h('button', { class: 'icon-btn', title: 'Run all tests (Ctrl+Alt+T)', onclick: () => void this.runAll() }, icon('play', 13)),
           h('button', { class: 'icon-btn', title: 'Rediscover tests', onclick: () => void this.refresh() }, icon('refresh', 13)),
         ),
       ),
@@ -71,12 +89,89 @@ export class TestExplorer {
     return this.items;
   }
 
+  get isWatching(): boolean {
+    return this.watching;
+  }
+
+  setWatch(on: boolean, notify = false): void {
+    this.watching = on;
+    this.watchBtn.classList.toggle('on', on);
+    this.watchBtn.title = on ? 'Watch mode is on: affected tests rerun on save (Ctrl+Alt+W)' : 'Watch mode: rerun affected tests on save (Ctrl+Alt+W)';
+    if (notify) {
+      this.onWatchToggle(on);
+      toast(on ? 'Watch mode on. Saving a file reruns the tests that import it.' : 'Watch mode off');
+    }
+    this.renderSummary();
+  }
+
+  setCoverage(on: boolean, notify = false): void {
+    this.coverageOn = on;
+    this.covBtn.classList.toggle('on', on);
+    if (notify) this.onCoverageToggle(on);
+  }
+
+  fileSaved(file: string): void {
+    if (!this.watching || !this.items.length) return;
+    this.watchQueue.add(file);
+    clearTimeout(this.watchTimer);
+    this.watchTimer = window.setTimeout(() => void this.flushWatch(), 400);
+  }
+
+  private async flushWatch(): Promise<void> {
+    if (this.running.size) {
+      this.watchTimer = window.setTimeout(() => void this.flushWatch(), 500);
+      return;
+    }
+    const saved = [...this.watchQueue];
+    this.watchQueue.clear();
+    const testFiles = [...new Set(this.items.map((i) => i.file))];
+    const targets = new Set<string>();
+    for (const f of saved) for (const t of await api().tests.affected(f, testFiles).catch(() => [])) targets.add(t);
+    if (!targets.size) return;
+    for (const file of targets) {
+      const item = this.items.find((i) => norm(i.file) === norm(file));
+      const p = item && this.projects.find((x) => this.key(x) === this.key(item));
+      if (p) await this.run(p, { file });
+    }
+  }
+
+  async rerunForFlakiness(id: string): Promise<void> {
+    const item = this.items.find((i) => i.id === id);
+    if (!item) return;
+    const runId = `f${Date.now().toString(36)}`;
+    this.running.set(runId, this.key(item));
+    this.state.set(id, { ...this.state.get(id), status: 'running' });
+    this.render();
+    this.output.textContent = `Rerunning ${item.fullName} to check whether it fails every time\n`;
+    this.onShowOutput();
+    try {
+      const r = await api().tests.rerun(runId, item);
+      const runs = r.statuses.map((x) => x ?? 'not run').join(', ');
+      this.state.set(id, { status: r.verdict === 'passed' ? 'passed' : 'failed', flaky: r.verdict === 'flaky', message: r.verdict === 'flaky' ? `Flaky: results changed between runs (${runs}).` : r.verdict === 'failed' ? `Failed on every run (${runs}).` : undefined });
+      this.output.textContent += `\n${r.verdict === 'flaky' ? 'Flaky' : r.verdict === 'passed' ? 'Passed every time' : 'Failed every time'}: ${runs}\n`;
+      toast(r.verdict === 'flaky' ? `${item.name} is flaky: ${runs}` : r.verdict === 'passed' ? `${item.name} passed on every rerun` : `${item.name} failed on every rerun, so it is a real failure`);
+    } catch (err) {
+      this.state.set(id, { status: 'failed', message: (err as Error).message });
+      toast((err as Error).message, 'error');
+    } finally {
+      this.running.delete(runId);
+      this.render();
+      this.pushMarks();
+    }
+  }
+
   async refresh(): Promise<void> {
     clear(this.tree);
-    this.tree.append(h('div', { class: 'side-empty' }, 'Looking for tests'));
-    const { projects, items } = await api().tests.discover();
-    this.projects = projects;
-    this.items = items;
+    this.tree.append(h('div', { class: 'side-empty loading' }, h('span', { class: 'spinner small' }), 'Looking for tests'));
+    try {
+      const { projects, items } = await api().tests.discover();
+      this.projects = projects;
+      this.items = items;
+    } catch (err) {
+      clear(this.tree);
+      this.tree.append(h('div', { class: 'side-empty error' }, `Test discovery failed: ${(err as Error).message}`, h('button', { class: 'btn ghost small', onclick: () => void this.refresh() }, 'Try again')));
+      return;
+    }
     this.render();
     this.pushMarks();
   }
@@ -116,9 +211,11 @@ export class TestExplorer {
     this.running.set(runId, this.key(p));
     this.output.textContent = '';
     this.onShowOutput();
+    this.renderSummary();
     let res: TestRunResult | null = null;
     try {
       res = await api().tests.run(runId, p.framework, p.root, scope);
+      if (res.coverage?.length) this.onCoverage(res.coverage);
       for (const t of targets) {
         const r = findResult(t, res.results);
         if (r) this.state.set(t.id, { status: r.status, message: r.message, durationMs: r.durationMs });
@@ -126,7 +223,7 @@ export class TestExplorer {
       }
       const failed = res.results.filter((r) => r.status === 'failed').length;
       const passed = res.results.filter((r) => r.status === 'passed').length;
-      this.output.textContent += `\n${res.cancelled ? 'Cancelled.' : `${passed} passed, ${failed} failed`}  (exit ${res.exitCode})\n`;
+      this.output.textContent += `\n${res.cancelled ? 'Cancelled.' : `${passed} passed, ${failed} failed`}  (exit ${res.exitCode})${res.coverage?.length ? `, coverage for ${res.coverage.length} files` : ''}\n`;
     } catch (err) {
       for (const t of targets) this.state.set(t.id, { status: 'failed', message: (err as Error).message });
       toast((err as Error).message, 'error');
@@ -165,11 +262,21 @@ export class TestExplorer {
     return undefined;
   }
 
-  private render(): void {
-    clear(this.tree);
+  private renderSummary(): void {
     const all = this.items;
     const count = (s: string) => all.filter((i) => this.state.get(i.id)?.status === s).length;
-    this.summary.textContent = all.length ? `${all.length} tests · ${count('passed')} passed · ${count('failed')} failed` : '';
+    const flaky = all.filter((i) => this.state.get(i.id)?.flaky).length;
+    const parts = all.length ? [`${all.length} tests`, `${count('passed')} passed`, `${count('failed')} failed`] : [];
+    if (flaky) parts.push(`${flaky} flaky`);
+    if (this.running.size) parts.unshift('Running');
+    if (this.watching) parts.push('watching');
+    this.summary.textContent = parts.join(' · ');
+    this.stopBtn.style.display = this.running.size ? '' : 'none';
+  }
+
+  private render(): void {
+    clear(this.tree);
+    this.renderSummary();
     if (!this.projects.length) {
       this.tree.append(h('div', { class: 'side-empty' }, 'No test framework found. Supported: Vitest, Jest, Mocha, pytest, cargo test, go test, Gradle and Maven (JUnit).'));
       return;
@@ -205,6 +312,7 @@ export class TestExplorer {
             this.statusIcon(this.aggregate(list)),
             h('span', { class: 'name' }, basename(file)),
             h('div', { class: 'grow' }),
+            this.rowAction('sparkle', 'Write more tests for the code this file covers', () => this.onWriteTests(file)),
             this.rowAction('file', 'Open file', () => this.onOpen(file, 1)),
             this.rowAction('play', 'Run this file', () => void this.run(p, { file })),
           ),
@@ -218,9 +326,11 @@ export class TestExplorer {
               { class: 'tree-row test-row', style: { paddingLeft: '40px' }, title: st?.message ? st.message.slice(0, 600) : t.fullName, onclick: () => this.onOpen(t.file, t.line) },
               this.statusIcon(st?.status),
               h('span', { class: 'name' }, t.fullName),
+              st?.flaky ? h('span', { class: 'test-flaky', title: st.message ?? '' }, 'flaky') : null,
               st?.durationMs !== undefined ? h('span', { class: 'test-time' }, `${st.durationMs} ms`) : null,
               h('div', { class: 'grow' }),
               st?.status === 'failed' ? this.rowAction('agents', 'Fix this failing test with the agent', () => this.onFix(t, st.message ?? '', '')) : null,
+              st?.status === 'failed' || st?.flaky ? this.rowAction('refresh', 'Rerun several times to check for flakiness', () => void this.rerunForFlakiness(t.id)) : null,
               this.rowAction('play', 'Run this test', () => void this.runItem(t.id)),
             ),
           );

@@ -46,6 +46,7 @@
 .hex-body {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   font-family: var(--mono);
@@ -78,7 +79,7 @@
   top: 0;
   left: 0;
   right: 0;
-  min-width: 720px;
+  min-width: 640px;
   overflow: hidden;
 }
 .hex-window .hex-row {
@@ -91,13 +92,13 @@
   line-height: 20px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   padding: 0 14px;
   white-space: pre;
 }
 .hex-colhead {
   flex: none;
-  min-width: 720px;
+  min-width: 640px;
   color: var(--text-faint);
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);

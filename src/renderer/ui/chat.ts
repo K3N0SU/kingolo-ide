@@ -1,5 +1,6 @@
 import type { ChatCheckpoint, ChatEvent, ChatMode, ChatStep, Mention, Proposal } from '../../shared/types';
 import { api, basename, clear, h, icon, toast } from './dom';
+import './chat-extra.css';
 import { renderMarkdown } from './markdown';
 import { quickPick, type PickItem } from './palette';
 
@@ -118,6 +119,10 @@ export class ChatPanel {
     this.mode = m;
     for (const k of Object.keys(this.modeBtns) as ChatMode[]) this.modeBtns[k].classList.toggle('active', m === k);
     this.input.placeholder = PLACEHOLDERS[m];
+  }
+
+  get runMode(): ChatMode {
+    return this.lastMode;
   }
 
   get currentMode(): ChatMode {
@@ -318,7 +323,7 @@ export class ChatPanel {
         h('span', { class: 'muted small' }, 'Nothing has changed yet.'),
         h('div', { class: 'grow' }),
         h('button', { class: 'btn ghost small', onclick: () => { this.setMode('plan'); this.input.focus(); } }, 'Refine plan'),
-        h('button', { class: 'btn primary small', title: 'Ctrl+Alt+Enter', onclick: () => this.actOnPlan() }, icon('play', 11), 'Act on this plan'),
+        h('button', { class: 'btn primary small', title: 'Ctrl+Shift+Enter', onclick: () => this.actOnPlan() }, icon('play', 11), 'Act on this plan'),
       ),
     );
     this.timeline.scrollTop = this.timeline.scrollHeight;
