@@ -6,6 +6,13 @@ import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 import type { LspDiagnostic } from '../../shared/api';
 import { api, basename, clear, h, icon, toast } from './dom';
+import { enclosingSymbols, installInlineEdit, registerInlineCompletions, type CompletionState } from './editorFeatures';
+
+export interface TestMark {
+  line: number;
+  id: string;
+  status?: 'passed' | 'failed' | 'skipped' | 'running';
+}
 
 self.MonacoEnvironment = {
   getWorker(_id: string, label: string) {
@@ -108,9 +115,20 @@ export class EditorArea {
   private tabs: Tab[] = [];
   private active: Tab | null = null;
   private changeTimers = new Map<string, number>();
+  private readonly breadcrumbs: HTMLElement;
+  private readonly splitHost: HTMLElement;
+  private readonly splitTitle: HTMLElement;
+  private splitEditor: monaco.editor.IStandaloneCodeEditor | null = null;
+  private splitModel: monaco.editor.ITextModel | null = null;
+  private readonly testMarks = new Map<string, TestMark[]>();
+  private testDecorations: monaco.editor.IEditorDecorationsCollection | null = null;
+  readonly completions: CompletionState = { enabled: true };
   lspState: 'off' | 'starting' | 'ready' = 'off';
   onActiveChange: (path: string | null, line?: number, col?: number) => void = () => {};
   onLspState: (state: string) => void = () => {};
+  onRunTest: (id: string) => void = () => {};
+  onFindUsages: (file: string, line: number, character: number) => void = () => {};
+  rootsFor: (file: string) => { name: string; root: string } | undefined = () => undefined;
 
   constructor() {
     this.tabsEl = h('div', { class: 'tabs' });
@@ -130,7 +148,17 @@ export class EditorArea {
         h('kbd', {}, 'Ctrl'), '+', h('kbd', {}, 'Shift'), '+', h('kbd', {}, 'P'), h('span', {}, 'commands'),
       ),
     );
-    this.el = h('div', { class: 'editor-area' }, this.tabsEl, h('div', { class: 'editor-stack' }, this.host, this.diffHost, this.viewHost, this.empty));
+    this.breadcrumbs = h('div', { class: 'breadcrumbs' });
+    this.splitTitle = h('span', { class: 'split-title' });
+    this.splitHost = h('div', { class: 'split-pane' }, h('div', { class: 'split-head' }, this.splitTitle, h('button', { class: 'icon-btn', title: 'Close split', onclick: () => this.closeSplit() }, icon('close', 12))));
+    this.splitHost.style.display = 'none';
+    this.el = h(
+      'div',
+      { class: 'editor-area' },
+      this.tabsEl,
+      this.breadcrumbs,
+      h('div', { class: 'editor-row' }, h('div', { class: 'editor-stack' }, this.host, this.diffHost, this.viewHost, this.empty), this.splitHost),
+    );
     const shared: monaco.editor.IEditorOptions = {
       automaticLayout: true,
       fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
@@ -149,10 +177,36 @@ export class EditorArea {
       renderLineHighlight: 'all',
       bracketPairColorization: { enabled: true },
       guides: { indentation: true },
+      glyphMargin: true,
+      inlineSuggest: { enabled: true },
+      multiCursorModifier: 'alt',
     });
     this.diffEditor = monaco.editor.createDiffEditor(this.diffHost, { ...shared, theme: 'kingolo', readOnly: true, renderSideBySide: true, minimap: { enabled: false } });
     this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
-    this.editor.onDidChangeCursorPosition((e) => this.onActiveChange(this.active?.kind === 'file' ? this.active.path : null, e.position.lineNumber, e.position.column));
+    this.editor.onDidChangeCursorPosition((e) => {
+      this.onActiveChange(this.active?.kind === 'file' ? this.active.path : null, e.position.lineNumber, e.position.column);
+      this.renderBreadcrumbs();
+    });
+    this.editor.onMouseDown((e) => {
+      if (e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || this.active?.kind !== 'file') return;
+      const line = e.target.position?.lineNumber;
+      const mark = this.testMarks.get(pathKey(this.active.path))?.find((m) => m.line === line);
+      if (mark) this.onRunTest(mark.id);
+    });
+    const langOf = (m: monaco.editor.ITextModel) => m.getLanguageId();
+    registerInlineCompletions(this.completions, langOf);
+    installInlineEdit(this.editor, langOf);
+    this.editor.addAction({
+      id: 'kingolo.findUsages',
+      label: 'Find usages',
+      keybindings: [monaco.KeyMod.Shift | monaco.KeyCode.F12, monaco.KeyMod.Alt | monaco.KeyCode.F7],
+      contextMenuGroupId: 'navigation',
+      run: (ed) => {
+        const m = ed.getModel();
+        const p = ed.getPosition();
+        if (m && p) this.onFindUsages(m.uri.fsPath, p.lineNumber - 1, p.column - 1);
+      },
+    });
     this.setupLsp();
     this.render();
   }
@@ -197,6 +251,31 @@ export class EditorArea {
           if (!isLsp(model)) return null;
           const defs = await api().lsp.definition(...pos(model, position));
           return defs.map((d) => ({ uri: monaco.Uri.file(d.file), range: new monaco.Range(d.line + 1, d.character + 1, d.line + 1, d.character + 1) }));
+        },
+      });
+    }
+    for (const lang of LSP_LANGS) {
+      monaco.languages.registerRenameProvider(lang, {
+        provideRenameEdits: async (model, position, newName) => {
+          if (!isLsp(model)) return { edits: [], rejectReason: 'No language server for this file' };
+          const edits = await api().lsp.rename(...pos(model, position), newName);
+          const open: monaco.languages.IWorkspaceTextEdit[] = [];
+          const closed: typeof edits = [];
+          for (const fe of edits) {
+            const tab = this.tabs.find((t): t is FileTab => t.kind === 'file' && pathKey(t.path) === pathKey(fe.file));
+            if (!tab) {
+              closed.push(fe);
+              continue;
+            }
+            for (const e of fe.edits) {
+              open.push({ resource: tab.model.uri, versionId: undefined, textEdit: { range: new monaco.Range(e.range.start.line + 1, e.range.start.character + 1, e.range.end.line + 1, e.range.end.character + 1), text: e.newText } });
+            }
+          }
+          if (closed.length) {
+            await api().fs.applyEdits(closed);
+            toast(`Renamed in ${closed.length} file${closed.length === 1 ? '' : 's'} that were not open; open files are left unsaved for review.`);
+          }
+          return { edits: open };
         },
       });
     }
@@ -294,6 +373,13 @@ export class EditorArea {
     this.activate(tab);
   }
 
+  replaceView(key: string, el: HTMLElement): void {
+    const tab = this.tabs.find((t) => t.key === key) as ViewTab | undefined;
+    if (!tab) return;
+    tab.el = el;
+    if (this.active === tab) this.activate(tab);
+  }
+
   closeView(key: string): void {
     const tab = this.tabs.find((t) => t.key === key);
     if (tab) this.closeTab(tab, true);
@@ -327,6 +413,107 @@ export class EditorArea {
     this.renderTabs();
   }
 
+  get code(): monaco.editor.IStandaloneCodeEditor {
+    return this.editor;
+  }
+
+  get activeModel(): monaco.editor.ITextModel | null {
+    return this.active?.kind === 'file' ? this.active.model : null;
+  }
+
+  isDirty(file: string): boolean {
+    const t = this.tabs.find((x): x is FileTab => x.kind === 'file' && pathKey(x.path) === pathKey(file));
+    return Boolean(t && t.model.getAlternativeVersionId() !== t.savedVersion);
+  }
+
+  setTestMarks(file: string, marks: TestMark[]): void {
+    this.testMarks.set(pathKey(file), marks);
+    if (this.active?.kind === 'file' && pathKey(this.active.path) === pathKey(file)) this.renderTestMarks();
+  }
+
+  private renderTestMarks(): void {
+    const marks = this.active?.kind === 'file' ? this.testMarks.get(pathKey(this.active.path)) ?? [] : [];
+    const decos = marks.map((m) => ({
+      range: new monaco.Range(m.line, 1, m.line, 1),
+      options: { glyphMarginClassName: `test-glyph ${m.status ?? 'idle'}`, glyphMarginHoverMessage: { value: m.status === 'failed' ? 'Test failed. Click to run again.' : 'Run this test' } },
+    }));
+    if (!this.testDecorations) this.testDecorations = this.editor.createDecorationsCollection(decos);
+    else this.testDecorations.set(decos);
+  }
+
+  toggleSplit(): void {
+    if (this.splitEditor && this.splitHost.style.display !== 'none') return this.closeSplit();
+    if (this.active?.kind !== 'file') {
+      toast('Open a file first');
+      return;
+    }
+    if (!this.splitEditor) {
+      const host = h('div', { class: 'split-editor' });
+      this.splitHost.append(host);
+      this.splitEditor = monaco.editor.create(host, {
+        automaticLayout: true,
+        theme: 'kingolo',
+        fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+        fontSize: 13,
+        lineHeight: 20,
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        padding: { top: 10 },
+      });
+      this.splitEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.saveModel(this.splitModel));
+    }
+    this.splitModel = this.active.model;
+    this.splitEditor.setModel(this.splitModel);
+    this.splitTitle.textContent = basename(this.active.path);
+    this.splitHost.style.display = 'flex';
+    const pos = this.editor.getPosition();
+    if (pos) this.splitEditor.revealLineInCenter(pos.lineNumber);
+  }
+
+  closeSplit(): void {
+    this.splitHost.style.display = 'none';
+    this.splitEditor?.setModel(null);
+    this.splitModel = null;
+  }
+
+  get splitOpen(): boolean {
+    return this.splitHost.style.display !== 'none';
+  }
+
+  private async saveModel(model: monaco.editor.ITextModel | null): Promise<void> {
+    const tab = this.tabs.find((t): t is FileTab => t.kind === 'file' && t.model === model);
+    if (!tab) return;
+    await api().fs.writeFile(tab.path, tab.model.getValue());
+    tab.savedVersion = tab.model.getAlternativeVersionId();
+    this.renderTabs();
+    toast(`Saved ${basename(tab.path)}`);
+  }
+
+  private renderBreadcrumbs(): void {
+    clear(this.breadcrumbs);
+    if (this.active?.kind !== 'file') {
+      this.breadcrumbs.style.display = 'none';
+      return;
+    }
+    this.breadcrumbs.style.display = 'flex';
+    const file = this.active.path;
+    const folder = this.rootsFor(file);
+    const rel = folder ? [folder.name, ...file.slice(folder.root.length + 1).split(/[\\/]/)] : file.split(/[\\/]/).slice(-3);
+    const sep = () => h('span', { class: 'crumb-sep' }, icon('chevron', 10));
+    rel.forEach((seg, i) => {
+      if (i) this.breadcrumbs.append(sep());
+      this.breadcrumbs.append(h('span', { class: `crumb${i === rel.length - 1 ? ' file' : ''}` }, seg));
+    });
+    const pos = this.editor.getPosition();
+    if (!pos) return;
+    for (const sym of enclosingSymbols(this.active.model, pos.lineNumber)) {
+      this.breadcrumbs.append(
+        sep(),
+        h('span', { class: 'crumb symbol', onclick: () => { this.editor.revealLineInCenter(sym.line); this.editor.setPosition({ lineNumber: sym.line, column: 1 }); this.editor.focus(); } }, sym.name),
+      );
+    }
+  }
+
   get activePath(): string | null {
     return this.active?.kind === 'file' ? this.active.path : null;
   }
@@ -339,6 +526,7 @@ export class EditorArea {
       if (tab.view) this.editor.restoreViewState(tab.view);
       const pos = this.editor.getPosition();
       this.onActiveChange(tab.path, pos?.lineNumber, pos?.column);
+      this.renderTestMarks();
     } else if (tab.kind === 'diff') {
       this.diffEditor.setModel({ original: tab.original, modified: tab.modified });
       this.onActiveChange(null);
@@ -358,6 +546,7 @@ export class EditorArea {
     this.tabs.splice(idx, 1);
     if (tab.kind === 'file') {
       if (tab.lsp) void api().lsp.close(tab.path);
+      if (this.splitModel === tab.model) this.closeSplit();
       tab.model.dispose();
     } else if (tab.kind === 'diff') {
       if (this.active === tab) this.diffEditor.setModel(null);
@@ -383,6 +572,7 @@ export class EditorArea {
     this.viewHost.style.display = kind === 'view' ? 'block' : 'none';
     this.empty.style.display = kind ? 'none' : 'flex';
     this.renderTabs();
+    this.renderBreadcrumbs();
   }
 
   private renderTabs(): void {

@@ -3,6 +3,24 @@ import { api, clear, h, icon, toast } from './dom';
 
 const HUNK_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/;
 
+export interface ReviewHandlers {
+  title: (p: Proposal) => string;
+  meta: (p: Proposal) => string;
+  apply: (id: string, hunks: string[]) => Promise<Proposal>;
+  discard: (p: Proposal) => Promise<void>;
+  discardConfirm: string;
+  applyLabel?: string;
+  discardLabel?: string;
+}
+
+export const proposalHandlers: ReviewHandlers = {
+  title: (p) => `Review changes in ${p.repo}`,
+  meta: (p) => `Run ${p.runId} · base ${p.baseCommit.slice(0, 8)} · `,
+  apply: (id, hunks) => api().proposals.apply(id, hunks),
+  discard: (p) => api().proposals.discard(p.id),
+  discardConfirm: 'Discard these changes? The worktree is already gone, so they cannot be recovered.',
+};
+
 export class ReviewView {
   readonly el: HTMLElement;
   private proposal: Proposal;
@@ -10,7 +28,7 @@ export class ReviewView {
   private busy = false;
   onApplied: (p: Proposal) => void = () => {};
 
-  constructor(proposal: Proposal) {
+  constructor(proposal: Proposal, private readonly handlers: ReviewHandlers = proposalHandlers) {
     this.proposal = proposal;
     for (const f of proposal.files) for (const hk of f.hunks) this.selected.add(hk.id);
     this.el = h('div', { class: 'review' });
@@ -40,13 +58,13 @@ export class ReviewView {
           'div',
           { class: 'review-title' },
           icon('review', 16),
-          h('span', {}, `Review changes in ${p.repo}`),
+          h('span', {}, this.handlers.title(p)),
           h('span', { class: `pill proposal-${p.status}` }, p.status.replace('-', ' ')),
         ),
         h(
           'div',
           { class: 'review-meta' },
-          `Run ${p.runId} · base ${p.baseCommit.slice(0, 8)} · ${p.files.length} file${p.files.length === 1 ? '' : 's'} · `,
+          `${this.handlers.meta(p)}${p.files.length} file${p.files.length === 1 ? '' : 's'} · `,
           h('span', { class: 'add' }, `+${added}`),
           ' ',
           h('span', { class: 'del' }, `-${removed}`),
@@ -58,12 +76,12 @@ export class ReviewView {
               h('button', { class: 'btn ghost small', onclick: () => this.selectAll(true) }, 'Select all'),
               h('button', { class: 'btn ghost small', onclick: () => this.selectAll(false) }, 'Select none'),
               h('div', { class: 'grow' }),
-              h('button', { class: 'btn ghost danger small', onclick: () => void this.discard() }, 'Discard'),
+              h('button', { class: 'btn ghost danger small', onclick: () => void this.discard() }, this.handlers.discardLabel ?? 'Discard'),
               h(
                 'button',
                 { class: 'btn primary small', disabled: this.selected.size === 0 || this.busy, onclick: () => void this.apply() },
                 icon('check', 12),
-                `Apply ${this.selected.size} of ${this.total} hunk${this.total === 1 ? '' : 's'}`,
+                `${this.handlers.applyLabel ?? 'Apply'} ${this.selected.size} of ${this.total} hunk${this.total === 1 ? '' : 's'}`,
               ),
             )
           : null,
@@ -129,8 +147,8 @@ export class ReviewView {
   private async apply(): Promise<void> {
     this.busy = true;
     try {
-      const p = await api().proposals.apply(this.proposal.id, [...this.selected]);
-      toast(`Applied ${this.selected.size} hunk(s) to ${p.repo}`);
+      const p = await this.handlers.apply(this.proposal.id, [...this.selected]);
+      toast(`Applied ${this.selected.size} hunk(s)${p.repo === 'chat' ? '' : ` to ${p.repo}`}`);
       this.update(p);
       this.onApplied(p);
     } catch (err) {
@@ -142,8 +160,9 @@ export class ReviewView {
   }
 
   private async discard(): Promise<void> {
-    if (!confirm('Discard these changes? The worktree is already gone, so they cannot be recovered.')) return;
-    await api().proposals.discard(this.proposal.id);
+    if (!confirm(this.handlers.discardConfirm)) return;
+    await this.handlers.discard(this.proposal);
     this.update({ ...this.proposal, status: 'discarded' });
+    this.onApplied(this.proposal);
   }
 }

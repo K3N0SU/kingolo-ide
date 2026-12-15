@@ -300,7 +300,8 @@ export class ChatService extends EventEmitter {
 }
 
 function describeCall(call: ToolCall): string {
-  const a = call.args ?? {};
+  const raw = call.args ?? {};
+  const a: Record<string, unknown> = { ...raw, path: typeof raw.path === 'string' ? raw.path.replace(/\\/g, '/') : raw.path };
   switch (call.name) {
     case 'read_file':
       return `Read ${a.repo}/${a.path}`;

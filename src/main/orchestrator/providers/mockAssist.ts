@@ -114,7 +114,7 @@ export class MockAssistProvider implements ModelProvider {
         const file = hit.slice(0, hit.search(/:\d+:/));
         const folder = this.workspace.list().find((f) => file.toLowerCase().startsWith(f.root.toLowerCase()));
         state.repo = folder?.name ?? repo;
-        state.file = folder ? path.relative(folder.root, file) : file;
+        state.file = (folder ? path.relative(folder.root, file) : file).replace(/\\/g, '/');
         return this.turn(undefined, { name: 'read_file', args: { repo: state.repo, path: state.file } });
       }
       if (step === 2) {

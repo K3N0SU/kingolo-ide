@@ -161,9 +161,13 @@ export async function discoverTests(root: string, framework: TestFramework, limi
   return items;
 }
 
-function localBin(root: string, name: string): string {
-  const bin = path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name);
-  return fs.existsSync(bin) ? `"${bin}"` : `npx --no-install ${name}`;
+export function localBin(root: string, name: string): string {
+  const file = process.platform === 'win32' ? `${name}.cmd` : name;
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    const bin = path.join(dir, 'node_modules', '.bin', file);
+    if (fs.existsSync(bin)) return `"${bin}"`;
+    if (path.dirname(dir) === dir) return `npx --no-install ${name}`;
+  }
 }
 
 const q = (s: string) => `"${s.replace(/"/g, '\\"')}"`;

@@ -1,5 +1,5 @@
 import type { ApprovalDecision, ApprovalRequest, LogLine, Proposal, PublicSettings, RunSnapshot, TaskSnapshot, Usage } from '../../shared/types';
-import { api, clear, formatDuration, h, icon, toast } from './dom';
+import { api, clear, formatDuration, h, icon, toast, providerLabel } from './dom';
 import { renderGraph } from './graph';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -147,9 +147,9 @@ export class AgentsPanel {
     this.settings = s;
     this.dryRun.checked = s.dryRun;
     this.isolate.checked = s.isolation === 'worktree';
-    this.badge.textContent = s.provider === 'gemini' ? `Gemini · ${s.model}` : 'Mock provider';
-    this.badge.className = `badge ${s.provider}`;
-    this.badge.title = s.provider === 'gemini' ? (s.hasApiKey ? 'API key stored' : 'No API key set') : 'Scripted provider for offline runs';
+    this.badge.textContent = providerLabel(s);
+    this.badge.className = `badge ${s.provider === 'mock' ? 'mock' : 'gemini'}`;
+    this.badge.title = s.provider === 'mock' ? 'Scripted provider for offline runs' : s.hasApiKey ? 'API key stored' : 'No API key stored';
     this.schedule();
   }
 

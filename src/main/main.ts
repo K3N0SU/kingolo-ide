@@ -228,7 +228,7 @@ app.whenReady().then(() => {
   ipcMain.handle('chat:proposal', (_e, id: string) => chat.proposal(id));
   ipcMain.handle('chat:apply', (_e, id: string, hunks: string[]) => chat.applyEdits(id, hunks));
   ipcMain.handle('chat:discard', (_e, id: string) => chat.discardEdits(id));
-  ipcMain.handle('symbols:search', async (_e, query: string) => workspaceSymbols(workspace, query, 400));
+  ipcMain.handle('symbols:search', async (_e, query: string) => workspaceSymbols(workspace, query, 5000));
 
   const completions = new Map<number, AbortController>();
   ipcMain.handle('ai:complete', async (_e, reqId: number, req: CompletionRequest) => {

@@ -41,6 +41,7 @@ async function launch() {
     w.center();
   });
   await page.waitForSelector('.tree-row.root');
+  await page.evaluate(() => window.kingolo.right('jobs'));
   await page.waitForTimeout(600);
   return { app, page };
 }
@@ -147,8 +148,137 @@ try {
   results.error = String(err).slice(0, 400);
   process.exitCode = 1;
 } finally {
+  const pid = crash(app);
+  for (let i = 0; i < 20 && alive(pid); i++) await new Promise((r) => setTimeout(r, 250));
+}
+
+const utils = path.join(root, '.shots', 'utils');
+fs.mkdirSync(path.join(utils, 'src'), { recursive: true });
+fs.mkdirSync(path.join(utils, 'test'), { recursive: true });
+fs.writeFileSync(path.join(utils, 'package.json'), JSON.stringify({ name: 'utils', private: true, type: 'module', scripts: { test: 'vitest run' }, devDependencies: { vitest: '*' } }, null, 2) + '\n');
+fs.writeFileSync(
+  path.join(utils, 'src', 'money.js'),
+  ['export function formatCents(cents) {', "  const sign = cents < 0 ? '-' : '';", '  const abs = Math.abs(cents);', '  return `${sign}$${Math.floor(abs / 100)}.${abs % 100}`;', '}', '', 'export function sum(values) {', '  return values.reduce((a, b) => a + b, 0);', '}', ''].join('\n'),
+);
+fs.writeFileSync(
+  path.join(utils, 'test', 'money.test.js'),
+  [
+    "import { describe, expect, it } from 'vitest';",
+    "import { formatCents, sum } from '../src/money.js';",
+    '',
+    "describe('formatCents', () => {",
+    "  it('formats whole dollars', () => {",
+    "    expect(formatCents(1200)).toBe('$12.00');",
+    '  });',
+    '',
+    "  it('keeps two decimal places', () => {",
+    "    expect(formatCents(1205)).toBe('$12.05');",
+    '  });',
+    '',
+    "  it('handles negative amounts', () => {",
+    "    expect(formatCents(-250)).toBe('-$2.50');",
+    '  });',
+    '});',
+    '',
+    "describe('sum', () => {",
+    "  it('adds values', () => {",
+    '    expect(sum([1, 2, 3])).toBe(6);',
+    '  });',
+    '',
+    "  it('returns 0 for an empty list', () => {",
+    '    expect(sum([])).toBe(0);',
+    '  });',
+    '});',
+    '',
+  ].join('\n'),
+);
+if (!fs.existsSync(path.join(utils, '.git'))) {
+  git(utils, 'init', '-q', '-b', 'main');
+  git(utils, 'config', 'user.name', 'Demo');
+  git(utils, 'config', 'user.email', 'demo@example.com');
+  git(utils, 'add', '-A');
+  git(utils, 'commit', '-q', '-m', 'Initial import');
+}
+
+const { default: Obfuscator } = await import('javascript-obfuscator');
+const clean = fs.readFileSync(path.join(repos[0], 'src', 'format.js'), 'utf8').replace(/^export /gm, '');
+const vendor = path.join(repos[0], 'vendor');
+fs.mkdirSync(vendor, { recursive: true });
+fs.writeFileSync(
+  path.join(vendor, 'widget.min.js'),
+  Obfuscator.obfuscate(clean, { seed: 7, compact: true, stringArray: true, stringArrayThreshold: 1, stringArrayEncoding: ['base64'], stringArrayRotate: true, stringArrayShuffle: true, splitStrings: true, splitStringsChunkLength: 6, deadCodeInjection: true, deadCodeInjectionThreshold: 0.5, transformObjectKeys: true }).getObfuscatedCode(),
+);
+const saved = JSON.parse(fs.readFileSync(path.join(userData, 'settings.json'), 'utf8'));
+saved.workspaceFolders = [...repos, utils];
+fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify(saved, null, 2));
+
+({ app, page } = await launch());
+try {
+  await page.evaluate(() => window.kingolo.right('chat'));
+  const formatJs = path.join(repos[0], 'src', 'format.js');
+  const before = git(repos[0], 'status', '--porcelain').trim();
+  await page.evaluate((f) => window.kingolo.open(f), formatJs);
+  await page.evaluate((f) => window.kingolo.chat('Fix the TODO in web-app and keep the existing behaviour for everything else.', 'ask', [f]), formatJs);
+  await page.waitForSelector('.chat-edits-actions', { timeout: 30_000 });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.chat-working')).display === 'none', null, { timeout: 30_000 });
+  results.chatSteps = await page.$$eval('.chat-step .step-text', (s) => s.map((x) => x.textContent));
+  results.chatAnswer = (await page.$$eval('.chat-msg.assistant', (m) => m.map((x) => x.textContent))).pop()?.slice(0, 240);
+  results.chatDiskUntouched = git(repos[0], 'status', '--porcelain').trim() === before;
+  await page.locator('.chat-edits-actions .btn', { hasText: 'Review hunks' }).click();
+  await page.waitForSelector('.review-hunk');
+  results.chatHunks = await page.$$eval('.review-hunk', (h) => h.length);
+  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15_000 });
+  await shot(page, 'chat.png');
+  await page.locator('.review-actions .btn.primary').click();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.chat-edits')).display === 'none', null, { timeout: 15_000 });
+  results.chatApplied = git(repos[0], 'status', '--porcelain').trim();
+
+  await page.evaluate(() => window.kingolo.chat('Fix the remaining TODO, then run the tests to check nothing broke', 'agent'));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.chat-working')).display === 'none' && document.querySelectorAll('.chat-msg.assistant').length >= 2, null, { timeout: 90_000 });
+  results.agentSteps = await page.$$eval('.chat-step .step-text', (s) => s.map((x) => x.textContent));
+  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15_000 });
+  await shot(page, 'agent.png');
+
+  const testFile = path.join(utils, 'test', 'money.test.js');
+  await page.evaluate(() => window.kingolo.view('tests'));
+  await page.waitForSelector('.test-tree .test-row', { timeout: 30_000 });
+  results.discovered = await page.$$eval('.test-tree .test-row .name', (n) => n.map((x) => x.textContent));
+  await page.evaluate((f) => window.kingolo.open(f, 9), testFile);
+  await page.evaluate(() => window.kingolo.runAllTests());
+  await page.waitForFunction(() => document.querySelectorAll('.test-row .test-status.passed, .test-row .test-status.failed').length >= 5, null, { timeout: 120_000 });
+  results.testStatuses = await page.$$eval('.test-row', (rows) => rows.map((r) => `${r.querySelector('.name')?.textContent} = ${r.querySelector('.test-status')?.className.replace('test-status ', '')}`));
+  results.gutterMarks = await page.$$eval('.test-glyph', (g) => g.map((x) => x.className.replace(/\s+/g, ' ').trim()));
+  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  await shot(page, 'tests.png');
+
+  await page.evaluate((f) => window.kingolo.deobf(f), path.join(vendor, 'widget.min.js'));
+  await page.waitForFunction(() => /changes in/.test(document.querySelector('.deobf-report')?.textContent ?? ''), null, { timeout: 30_000 });
+  await page.waitForTimeout(800);
+  results.deobfReport = (await page.textContent('.deobf-report'))?.replace(/\s+/g, ' ').trim();
+  await page.evaluate(() => window.kingolo.view('explorer'));
+  await page.waitForTimeout(300);
+  await shot(page, 'deobfuscate.png');
+
+  await page.evaluate((f) => window.kingolo.open(f, 1), formatJs);
+  await page.evaluate(() => window.kingolo.select(1, 1, 3, 2));
+  await page.evaluate(() => window.kingolo.inlineEdit());
+  await page.waitForSelector('.inline-edit-input');
+  await page.locator('.inline-edit-input').fill('convert this to an arrow function');
+  await page.locator('.inline-edit-input').press('Enter');
+  await page.waitForSelector('.inline-edit-box .btn.primary', { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  await shot(page, 'inline-edit.png');
+  results.inlineEdit = await page.evaluate(() => document.querySelectorAll('.inline-edit-removed-line').length);
+  await page.locator('.inline-edit-box .btn.ghost').dispatchEvent('click');
+  results.inlineEditReverted = await page.evaluate(() => !document.querySelector('.inline-edit-box'));
+} catch (err) {
+  results.error2 = String(err).slice(0, 600);
+  process.exitCode = 1;
+} finally {
   crash(app);
   console.log(JSON.stringify(results, null, 2));
+
   try {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   } catch (err) {

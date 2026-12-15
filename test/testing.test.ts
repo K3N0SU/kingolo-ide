@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  localBin,
   buildTestCommand,
   detectFrameworks,
   discoverTests,
@@ -170,4 +171,15 @@ describe('running tests for real', () => {
     expect(one.results.map((r) => r.fullName)).toEqual(['tests::adds']);
     expect(one.exitCode).toBe(0);
   }, 240_000);
+});
+
+describe('localBin', () => {
+  it('finds a binary installed in a parent folder, as in a monorepo', () => {
+    const nested = path.join(repoRoot, 'test', 'fixtures-missing', 'pkg');
+    expect(localBin(nested, 'vitest')).toContain(path.join(repoRoot, 'node_modules', '.bin'));
+  });
+
+  it('falls back to npx when nothing is installed', () => {
+    expect(localBin(path.parse(repoRoot).root, 'definitely-not-installed-tool')).toBe('npx --no-install definitely-not-installed-tool');
+  });
 });

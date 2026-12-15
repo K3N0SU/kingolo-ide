@@ -68,6 +68,13 @@ const paths: Record<string, string> = {
   log: '<path d="M5 6h14M5 12h14M5 18h9"/>',
   resume: '<path d="M6 5v14M10 5v14l9-7z"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  flask: '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  warning: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>',
+  box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+  sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
 };
 
 export function icon(name: keyof typeof paths | string, size = 16): SVGSVGElement {
@@ -80,16 +87,17 @@ export function basename(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
-export function toast(message: string, kind: 'info' | 'error' = 'info'): void {
+export function toast(message: string, kind: 'info' | 'error' = 'info', action?: { label: string; run: () => void }): void {
   let host = document.querySelector('.toasts');
   if (!host) {
     host = h('div', { class: 'toasts' });
     document.body.append(host);
   }
-  const t = h('div', { class: `toast ${kind}` }, message);
+  const t = h('div', { class: `toast ${kind}` }, message, action ? h('button', { class: 'link toast-action', onclick: () => { t.remove(); action.run(); } }, action.label) : null);
   host.append(t);
-  setTimeout(() => t.classList.add('leaving'), 4200);
-  setTimeout(() => t.remove(), 4600);
+  const life = action ? 12000 : 4200;
+  setTimeout(() => t.classList.add('leaving'), life);
+  setTimeout(() => t.remove(), life + 400);
 }
 
 export function formatDuration(ms: number): string {
@@ -97,4 +105,12 @@ export function formatDuration(ms: number): string {
   const s = ms / 1000;
   if (s < 60) return `${s.toFixed(1)} s`;
   return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+}
+
+const PROVIDER_NAMES: Record<string, string> = { mock: 'Scripted', gemini: 'Gemini', anthropic: 'Claude', openai: 'OpenAI-compatible', ollama: 'Ollama' };
+
+export function providerLabel(s: { provider: string; model: string; hasApiKey: boolean }): string {
+  if (s.provider === 'mock') return 'Scripted provider';
+  const needsKey = s.provider === 'gemini' || s.provider === 'anthropic';
+  return `${PROVIDER_NAMES[s.provider] ?? s.provider} · ${s.model}${needsKey && !s.hasApiKey ? ' (no key)' : ''}`;
 }
