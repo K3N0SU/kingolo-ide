@@ -1,7 +1,7 @@
 {
   "name": "kingolo-ide",
   "productName": "Kingolo IDE",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop IDE with agentic coding, a test explorer and a JavaScript deobfuscation workbench",
   "author": "K3N0SU",
   "main": "out/main/main.js",
