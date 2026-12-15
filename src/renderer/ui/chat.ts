@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatMode, ChatStep, Mention, Proposal } from '../../shared/types';
+import type { ChatCheckpoint, ChatEvent, ChatMode, ChatStep, Mention, Proposal } from '../../shared/types';
 import { api, basename, clear, h, icon, toast } from './dom';
 import { renderMarkdown } from './markdown';
 import { quickPick, type PickItem } from './palette';
@@ -12,6 +12,17 @@ const TOOL_ICONS: Record<string, string> = {
   run_command: 'terminal',
   write_file: 'save',
   edit_file: 'diff',
+  semantic_search: 'sparkle',
+  web_fetch: 'globe',
+  terminal_output: 'terminal',
+  remember: 'bookmark',
+  delegate: 'layers',
+};
+
+const PLACEHOLDERS: Record<ChatMode, string> = {
+  ask: 'Ask about the code. Type @ to attach a file, folder or symbol.',
+  plan: 'Describe the change. You get a step-by-step plan first, with no edits.',
+  agent: 'Describe a change. The agent edits files and runs commands until it is done.',
 };
 
 export class ChatPanel {
@@ -29,16 +40,22 @@ export class ChatPanel {
   private running = false;
   private proposal: Proposal | null = null;
   private stepCount = 0;
+  private checkpointList: ChatCheckpoint[] = [];
+  private readonly cpBtn: HTMLButtonElement;
+  private lastPlan: string | null = null;
+  private lastMode: ChatMode = 'ask';
   onReview: (p: Proposal, sessionId: string) => void = () => {};
   onFilesChanged: () => void = () => {};
   onEdits: (p: Proposal | null, sessionId: string) => void = () => {};
   onOpenFile: (file: string) => void = () => {};
+  onOpenMemory: () => void = () => {};
   workspaceRoots: () => Array<{ name: string; root: string }> = () => [];
 
   constructor() {
     this.modeBtns = {
-      ask: h('button', { class: 'seg-btn', title: 'Answers and proposed edits for review', onclick: () => this.setMode('ask') }, 'Ask'),
-      agent: h('button', { class: 'seg-btn', title: 'Works in a loop: edits files and runs commands with your approval', onclick: () => this.setMode('agent') }, 'Agent'),
+      ask: h('button', { class: 'seg-btn', title: 'Answers and proposed edits for review (Ctrl+Alt+1)', onclick: () => this.setMode('ask') }, 'Ask'),
+      plan: h('button', { class: 'seg-btn', title: 'Reads the code and writes a plan without changing anything (Ctrl+Alt+2)', onclick: () => this.setMode('plan') }, 'Plan'),
+      agent: h('button', { class: 'seg-btn', title: 'Works in a loop: edits files and runs commands with your approval (Ctrl+Alt+3)', onclick: () => this.setMode('agent') }, 'Agent'),
     };
     this.timeline = h('div', { class: 'chat-timeline' });
     this.working = h('div', { class: 'chat-working' }, h('span', { class: 'spinner' }), h('span', {}, 'Working'), h('button', { class: 'btn ghost small', onclick: () => void this.stop() }, icon('stop', 11), 'Stop'));
@@ -54,6 +71,8 @@ export class ChatPanel {
         void this.pickMention();
       }
     });
+    this.cpBtn = h('button', { class: 'icon-btn', title: 'Checkpoints: roll back agent edits', onclick: (e: MouseEvent) => this.showCheckpoints(e.currentTarget as HTMLElement) }, icon('history', 14));
+    this.cpBtn.disabled = true;
     this.sendBtn = h('button', { class: 'btn primary', onclick: () => void (this.running ? this.stop() : this.send()) }, icon('play', 12), 'Send');
     this.el = h(
       'section',
@@ -62,7 +81,11 @@ export class ChatPanel {
         'div',
         { class: 'agents-header' },
         h('span', { class: 'agents-title chat-title' }, 'Assistant'),
-        h('div', { class: 'chat-head-actions' }, h('div', { class: 'seg' }, this.modeBtns.ask, this.modeBtns.agent), h('button', { class: 'icon-btn', title: 'New chat', onclick: () => void this.newChat() }, icon('plus', 14))),
+        h('div', { class: 'chat-head-actions' }, h('div', { class: 'seg' }, this.modeBtns.ask, this.modeBtns.plan, this.modeBtns.agent),
+          this.cpBtn,
+          h('button', { class: 'icon-btn', title: 'Edit project memory', onclick: () => this.onOpenMemory() }, icon('bookmark', 14)),
+          h('button', { class: 'icon-btn', title: 'New chat (Ctrl+Alt+N)', onclick: () => void this.newChat() }, icon('plus', 14)),
+        ),
       ),
       this.timeline,
       this.working,
@@ -93,9 +116,63 @@ export class ChatPanel {
 
   setMode(m: ChatMode): void {
     this.mode = m;
-    this.modeBtns.ask.classList.toggle('active', m === 'ask');
-    this.modeBtns.agent.classList.toggle('active', m === 'agent');
-    this.input.placeholder = m === 'ask' ? 'Ask about the code. Type @ to attach a file, folder or symbol.' : 'Describe a change. The agent edits files and runs commands until it is done.';
+    for (const k of Object.keys(this.modeBtns) as ChatMode[]) this.modeBtns[k].classList.toggle('active', m === k);
+    this.input.placeholder = PLACEHOLDERS[m];
+  }
+
+  get currentMode(): ChatMode {
+    return this.mode;
+  }
+
+  get checkpoints(): ChatCheckpoint[] {
+    return this.checkpointList;
+  }
+
+  async rollback(cp: ChatCheckpoint): Promise<void> {
+    if (this.running) await this.stop();
+    try {
+      const files = await api().chat.rollback(this.sessionId, cp.id);
+      toast(files.length ? `Restored ${files.length} file${files.length === 1 ? '' : 's'} to "${cp.label}"` : 'Nothing to restore at that checkpoint', 'info');
+      this.onFilesChanged();
+    } catch (err) {
+      toast((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
+    }
+  }
+
+  private showCheckpoints(anchor: HTMLElement): void {
+    document.querySelector('.cp-menu')?.remove();
+    const list = [...this.checkpointList].reverse();
+    const menu = h(
+      'div',
+      { class: 'cp-menu' },
+      h('div', { class: 'cp-menu-title' }, 'Checkpoints'),
+      ...(list.length
+        ? list.map((cp) =>
+            h(
+              'button',
+              { class: 'cp-item', title: cp.files.join('\n') || 'No files changed yet', onclick: () => { menu.remove(); void this.rollback(cp); } },
+              h('span', { class: 'cp-label' }, cp.label),
+              h('span', { class: 'cp-meta' }, `${new Date(cp.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${cp.files.length} file${cp.files.length === 1 ? '' : 's'}`),
+            ),
+          )
+        : [h('div', { class: 'cp-empty' }, 'Agent runs save a checkpoint before they change anything.')]),
+    );
+    const r = anchor.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    document.body.append(menu);
+    const close = (e: MouseEvent) => {
+      if (!menu.contains(e.target as Node)) {
+        menu.remove();
+        document.removeEventListener('mousedown', close, true);
+      }
+    };
+    setTimeout(() => document.addEventListener('mousedown', close, true));
+  }
+
+  actOnPlan(): void {
+    if (!this.lastPlan) return;
+    void this.ask('Carry out the plan above. Follow it step by step and verify the result.', 'agent');
   }
 
   focus(): void {
@@ -122,7 +199,7 @@ export class ChatPanel {
         'div',
         { class: 'chat-empty' },
         h('div', { class: 'chat-empty-title' }, 'Ask about your code or hand off a change'),
-        h('div', {}, 'Ask mode answers and proposes edits you review hunk by hunk. Agent mode keeps going on its own: it reads, edits, runs commands after you approve them, and stops when the job is done.'),
+        h('div', {}, 'Ask answers and proposes edits you review hunk by hunk. Plan reads the code and writes a step-by-step plan without touching anything. Agent keeps going on its own: it edits, runs commands after you approve them, checks the build and tests, and stops when the job is done.'),
         h('div', { class: 'muted small' }, 'Ctrl+L focuses the chat. Ctrl+K edits the selection in the editor.'),
       ),
     );
@@ -134,6 +211,9 @@ export class ChatPanel {
     this.sessionId = `c${Date.now().toString(36)}`;
     this.proposal = null;
     this.stepCount = 0;
+    this.checkpointList = [];
+    this.cpBtn.disabled = true;
+    this.lastPlan = null;
     this.mentions = [];
     this.renderChips();
     this.renderEdits();
@@ -151,6 +231,8 @@ export class ChatPanel {
     this.input.value = '';
     this.mentions = [];
     this.renderChips();
+    this.lastMode = this.mode;
+    this.timeline.querySelector('.plan-act')?.remove();
     try {
       await api().chat.send(this.sessionId, text, this.mode, mentions);
     } catch (err) {
@@ -208,14 +290,38 @@ export class ChatPanel {
     if (e.type === 'state') {
       this.running = e.running;
       this.renderState();
-      if (!e.running) this.onFilesChanged();
-    } else if (e.type === 'step') this.addStep(e.step);
-    else {
+      if (!e.running) {
+        this.onFilesChanged();
+        if (this.lastMode === 'plan' && this.lastPlan) this.renderPlanAction();
+      }
+    } else if (e.type === 'step') {
+      this.addStep(e.step);
+      if (e.step.kind === 'assistant') this.lastPlan = this.lastMode === 'plan' ? e.step.text : null;
+    } else if (e.type === 'checkpoints') {
+      this.checkpointList = e.checkpoints;
+      this.cpBtn.disabled = !e.checkpoints.length;
+      this.cpBtn.classList.toggle('has-badge', e.checkpoints.length > 0);
+    } else {
       this.proposal = e.proposal;
       this.renderEdits();
       this.onEdits(e.proposal, this.sessionId);
       if (this.mode === 'agent') this.onFilesChanged();
     }
+  }
+
+  private renderPlanAction(): void {
+    this.timeline.querySelector('.plan-act')?.remove();
+    this.timeline.append(
+      h(
+        'div',
+        { class: 'plan-act' },
+        h('span', { class: 'muted small' }, 'Nothing has changed yet.'),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'btn ghost small', onclick: () => { this.setMode('plan'); this.input.focus(); } }, 'Refine plan'),
+        h('button', { class: 'btn primary small', title: 'Ctrl+Alt+Enter', onclick: () => this.actOnPlan() }, icon('play', 11), 'Act on this plan'),
+      ),
+    );
+    this.timeline.scrollTop = this.timeline.scrollHeight;
   }
 
   private renderState(): void {

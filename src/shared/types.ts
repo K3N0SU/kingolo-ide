@@ -162,6 +162,52 @@ export interface Settings {
   inlineCompletions: boolean;
   completionModel: string;
   sshHosts: string[];
+  lspPythonCommand: string;
+  autoVerify: boolean;
+  verifyRounds: number;
+  semanticSearch: boolean;
+  useEmbeddings: boolean;
+  embeddingModel: string;
+  webFetch: boolean;
+  mcpServers: McpServerSetting[];
+  theme: ThemeName;
+  uiScale: number;
+  fontSize: number;
+  fontFamily: string;
+  minimap: boolean;
+  wordWrap: boolean;
+  lineNumbers: 'on' | 'relative' | 'off';
+  renderWhitespace: 'none' | 'boundary' | 'all';
+  stickyScroll: boolean;
+  bracketGuides: boolean;
+  formatOnSave: boolean;
+  autoSave: 'off' | 'afterDelay' | 'onFocusChange';
+  inlayHints: boolean;
+  nextEditPredictions: boolean;
+  completionDelayMs: number;
+  testWatch: boolean;
+  flakyReruns: number;
+  coverageOverlay: boolean;
+  nodeRuntime: string;
+  recentWorkspaces: RecentWorkspace[];
+  showWelcome: boolean;
+  terminalFontSize: number;
+  terminalShell: string;
+}
+
+export type ThemeName = 'midnight' | 'glass' | 'daylight' | 'contrast';
+
+export interface McpServerSetting {
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  enabled: boolean;
+}
+
+export interface RecentWorkspace {
+  roots: string[];
+  openedAt: number;
 }
 
 export interface PublicSettings extends Settings {
@@ -230,9 +276,47 @@ export const DEFAULT_SETTINGS: Settings = {
   inlineCompletions: true,
   completionModel: '',
   sshHosts: [],
+  lspPythonCommand: '',
+  autoVerify: true,
+  verifyRounds: 2,
+  semanticSearch: true,
+  useEmbeddings: false,
+  embeddingModel: '',
+  webFetch: true,
+  mcpServers: [],
+  theme: 'midnight',
+  uiScale: 100,
+  fontSize: 13,
+  fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+  minimap: true,
+  wordWrap: false,
+  lineNumbers: 'on',
+  renderWhitespace: 'boundary',
+  stickyScroll: true,
+  bracketGuides: true,
+  formatOnSave: false,
+  autoSave: 'off',
+  inlayHints: true,
+  nextEditPredictions: true,
+  completionDelayMs: 350,
+  testWatch: false,
+  flakyReruns: 2,
+  coverageOverlay: true,
+  nodeRuntime: 'node',
+  recentWorkspaces: [],
+  showWelcome: true,
+  terminalFontSize: 12.5,
+  terminalShell: '',
 };
 
-export type ChatMode = 'ask' | 'agent';
+export type ChatMode = 'ask' | 'plan' | 'agent';
+
+export interface ChatCheckpoint {
+  id: string;
+  label: string;
+  time: number;
+  files: string[];
+}
 
 export interface Mention {
   kind: 'file' | 'folder' | 'symbol';
@@ -253,7 +337,8 @@ export interface ChatStep {
 export type ChatEvent =
   | { type: 'step'; sessionId: string; step: ChatStep }
   | { type: 'state'; sessionId: string; running: boolean }
-  | { type: 'edits'; sessionId: string; proposal: Proposal | null };
+  | { type: 'edits'; sessionId: string; proposal: Proposal | null }
+  | { type: 'checkpoints'; sessionId: string; checkpoints: ChatCheckpoint[] };
 
 export interface SymbolHit {
   name: string;
@@ -263,7 +348,7 @@ export interface SymbolHit {
   repo: string;
 }
 
-export type TestFramework = 'vitest' | 'jest' | 'mocha' | 'pytest' | 'cargo' | 'go' | 'gradle' | 'maven';
+export type TestFramework = 'vitest' | 'jest' | 'mocha' | 'node' | 'pytest' | 'cargo' | 'go' | 'gradle' | 'maven';
 
 export interface TestProject {
   repo: string;
@@ -300,4 +385,12 @@ export interface TestRunResult {
   results: TestResult[];
   output: string;
   cancelled: boolean;
+  coverage?: FileCoverage[];
+}
+
+export interface FileCoverage {
+  file: string;
+  covered: number[];
+  uncovered: number[];
+  partial: number[];
 }
