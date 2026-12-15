@@ -4,7 +4,11 @@ import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
-import type { LspDiagnostic } from '../../shared/api';
+import type { FileEdits, LspDiagnostic } from '../../shared/api';
+import type { FileCoverage, Settings } from '../../shared/types';
+import { InlineReview, type HunkDecision, type ReviewFile } from './inlineReview';
+import { installLspFeatures } from './lspFeatures';
+import { installNextEdit } from './nextEditFeature';
 import { api, basename, clear, h, icon, toast } from './dom';
 import { enclosingSymbols, installInlineEdit, registerInlineCompletions, type CompletionState } from './editorFeatures';
 
@@ -70,7 +74,7 @@ export function languageFor(file: string): string {
   return LANGS[ext] ?? 'plaintext';
 }
 
-const LSP_LANGS = ['typescript', 'javascript', 'java'];
+const LSP_LANGS = ['typescript', 'javascript', 'java', 'python'];
 
 interface FileTab {
   kind: 'file';
@@ -123,6 +127,15 @@ export class EditorArea {
   private readonly testMarks = new Map<string, TestMark[]>();
   private testDecorations: monaco.editor.IEditorDecorationsCollection | null = null;
   readonly completions: CompletionState = { enabled: true };
+  private prefs: Pick<Settings, 'formatOnSave' | 'autoSave' | 'inlayHints' | 'nextEditPredictions' | 'coverageOverlay'> = { formatOnSave: false, autoSave: 'off', inlayHints: true, nextEditPredictions: true, coverageOverlay: true };
+  private autoSaveTimer = 0;
+  private readonly coverage = new Map<string, FileCoverage>();
+  private coverageDecorations: monaco.editor.IEditorDecorationsCollection | null = null;
+  private readonly review: InlineReview;
+  private readonly reviewFiles = new Map<string, ReviewFile>();
+  private reviewDecisions = new Map<string, HunkDecision>();
+  onSaved: (path: string) => void = () => {};
+  onReviewDecision: (hunkId: string, decision: HunkDecision | null) => void = () => {};
   lspState: 'off' | 'starting' | 'ready' = 'off';
   onActiveChange: (path: string | null, line?: number, col?: number) => void = () => {};
   onLspState: (state: string) => void = () => {};
@@ -208,11 +221,153 @@ export class EditorArea {
       },
     });
     this.setupLsp();
+    this.review = new InlineReview(this.editor);
+    this.review.decided = (id) => this.reviewDecisions.get(id);
+    this.review.onDecide = (id, d) => this.onReviewDecision(id, d);
+    installNextEdit(this.editor, () => this.prefs.nextEditPredictions);
+    this.editor.onDidChangeModelContent(() => {
+      if (this.prefs.autoSave !== 'afterDelay') return;
+      clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = window.setTimeout(() => void this.saveDirty(), 1000);
+    });
+    this.editor.onDidBlurEditorWidget(() => {
+      if (this.prefs.autoSave === 'onFocusChange') void this.saveDirty();
+    });
+    this.editor.addAction({
+      id: 'kingolo.reviewKeep',
+      label: 'Keep the change at the cursor',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.Enter],
+      run: (ed) => this.decideAtCursor(ed, 'keep'),
+    });
+    this.editor.addAction({
+      id: 'kingolo.reviewReject',
+      label: 'Reject the change at the cursor',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.Backspace],
+      run: (ed) => this.decideAtCursor(ed, 'reject'),
+    });
+    this.editor.addAction({
+      id: 'kingolo.nextChange',
+      label: 'Go to the next proposed change',
+      keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.F5],
+      run: (ed) => {
+        const line = ed.getPosition()?.lineNumber ?? 0;
+        const anchors = this.review.anchors.sort((a, b) => a - b);
+        const next = anchors.find((a) => a > line) ?? anchors[0];
+        if (next) {
+          ed.revealLineInCenter(next);
+          ed.setPosition({ lineNumber: next, column: 1 });
+        }
+      },
+    });
     this.render();
   }
 
+  private decideAtCursor(ed: monaco.editor.ICodeEditor, d: HunkDecision): void {
+    const line = ed.getPosition()?.lineNumber;
+    const id = line ? this.review.hunkAt(line) : null;
+    if (id) this.onReviewDecision(id, d);
+    else toast('No proposed change near the cursor');
+  }
+
+  applyPrefs(s: Settings): void {
+    this.prefs = { formatOnSave: s.formatOnSave, autoSave: s.autoSave, inlayHints: s.inlayHints, nextEditPredictions: s.nextEditPredictions, coverageOverlay: s.coverageOverlay };
+    this.completions.delayMs = s.completionDelayMs;
+    const opts: monaco.editor.IEditorOptions = {
+      fontSize: s.fontSize,
+      fontFamily: s.fontFamily,
+      lineHeight: Math.round(s.fontSize * 1.55),
+      wordWrap: s.wordWrap ? 'on' : 'off',
+      lineNumbers: s.lineNumbers,
+      renderWhitespace: s.renderWhitespace,
+      stickyScroll: { enabled: s.stickyScroll },
+      guides: { indentation: true, bracketPairs: s.bracketGuides ? 'active' : false },
+      bracketPairColorization: { enabled: s.bracketGuides },
+      inlayHints: { enabled: s.inlayHints ? 'on' : 'off' },
+    };
+    this.editor.updateOptions({ ...opts, minimap: { enabled: s.minimap, scale: 1, renderCharacters: false } });
+    this.splitEditor?.updateOptions(opts);
+    this.diffEditor.updateOptions({ fontSize: s.fontSize, fontFamily: s.fontFamily, lineHeight: Math.round(s.fontSize * 1.55), wordWrap: s.wordWrap ? 'on' : 'off' });
+    this.renderCoverage();
+  }
+
+  get coverageOn(): boolean {
+    return this.prefs.coverageOverlay;
+  }
+
+  setCoverage(list: FileCoverage[], replace = false): void {
+    if (replace) this.coverage.clear();
+    for (const c of list) this.coverage.set(pathKey(c.file), c);
+    this.renderCoverage();
+  }
+
+  clearCoverage(): void {
+    this.coverage.clear();
+    this.renderCoverage();
+  }
+
+  coverageFor(file: string): FileCoverage | undefined {
+    return this.coverage.get(pathKey(file));
+  }
+
+  private renderCoverage(): void {
+    const c = this.prefs.coverageOverlay && this.active?.kind === 'file' ? this.coverage.get(pathKey(this.active.path)) : undefined;
+    const max = this.active?.kind === 'file' ? this.active.model.getLineCount() : 0;
+    const deco = (lines: number[], cls: string, msg: string, lineCls?: string) =>
+      lines.filter((l) => l >= 1 && l <= max).map((l) => ({ range: new monaco.Range(l, 1, l, 1), options: { linesDecorationsClassName: cls, className: lineCls, isWholeLine: Boolean(lineCls), linesDecorationsTooltip: msg } as monaco.editor.IModelDecorationOptions }));
+    const decos = c ? [...deco(c.covered, 'cov-hit', 'Covered by tests'), ...deco(c.partial, 'cov-partial', 'Some branches on this line never ran'), ...deco(c.uncovered, 'cov-miss', 'Not run by any test', 'cov-miss-line')] : [];
+    if (!this.coverageDecorations) this.coverageDecorations = this.editor.createDecorationsCollection(decos);
+    else this.coverageDecorations.set(decos);
+  }
+
+  setReview(files: Map<string, ReviewFile>, decisions: Map<string, HunkDecision>): void {
+    this.reviewFiles.clear();
+    for (const [f, r] of files) this.reviewFiles.set(pathKey(f), r);
+    this.reviewDecisions = decisions;
+    this.renderReview();
+  }
+
+  private renderReview(): void {
+    this.review.show(this.active?.kind === 'file' ? this.reviewFiles.get(pathKey(this.active.path)) ?? null : null);
+  }
+
+  async applyFileEdits(edits: FileEdits[]): Promise<void> {
+    const closed: FileEdits[] = [];
+    for (const fe of edits) {
+      const tab = this.tabs.find((t): t is FileTab => t.kind === 'file' && pathKey(t.path) === pathKey(fe.file));
+      if (!tab) {
+        closed.push(fe);
+        continue;
+      }
+      const target = tab === this.active ? this.editor : null;
+      const ops = fe.edits.map((e) => ({ range: new monaco.Range(e.range.start.line + 1, e.range.start.character + 1, e.range.end.line + 1, e.range.end.character + 1), text: e.newText }));
+      if (target) {
+        target.pushUndoStop();
+        target.executeEdits('lsp', ops);
+        target.pushUndoStop();
+      } else tab.model.pushEditOperations([], ops, () => null);
+    }
+    if (closed.length) {
+      await api().fs.applyEdits(closed);
+      toast(`Changed ${closed.length} file${closed.length === 1 ? '' : 's'} that were not open.`);
+    }
+  }
+
+  private async saveDirty(): Promise<void> {
+    for (const t of this.tabs) {
+      if (t.kind !== 'file' || t.model.getAlternativeVersionId() === t.savedVersion) continue;
+      try {
+        await api().fs.writeFile(t.path, t.model.getValue());
+        t.savedVersion = t.model.getAlternativeVersionId();
+        this.onSaved(t.path);
+      } catch (err) {
+        toast(`Auto save failed for ${basename(t.path)}: ${(err as Error).message}`, 'error');
+      }
+    }
+    this.renderTabs();
+  }
+
   private setupLsp(): void {
-    const off = { completionItems: false, hovers: false, diagnostics: false, definitions: false, references: false, signatureHelp: false, codeActions: false, inlayHints: false, documentHighlights: true, documentSymbols: true, rename: false, documentRangeFormattingEdits: true, onTypeFormattingEdits: true };
+    const off = { completionItems: false, hovers: false, diagnostics: false, definitions: false, references: false, signatureHelp: false, codeActions: false, inlayHints: false, documentHighlights: false, documentSymbols: false, rename: false, documentRangeFormattingEdits: true, onTypeFormattingEdits: true };
     const disableBuiltIn = () => {
       monaco.typescript.typescriptDefaults.setModeConfiguration(off);
       monaco.typescript.javascriptDefaults.setModeConfiguration(off);
@@ -293,6 +448,7 @@ export class EditorArea {
       if (this.lspState !== 'ready') this.setLspState('ready');
     });
     this.disableBuiltIn = disableBuiltIn;
+    installLspFeatures(LSP_LANGS, { isLsp, applyFileEdits: (e) => this.applyFileEdits(e), inlayHints: () => this.prefs.inlayHints });
   }
 
   private disableBuiltIn: () => void = () => {};
@@ -389,9 +545,18 @@ export class EditorArea {
     const f = this.active;
     if (f?.kind !== 'file') return;
     try {
+      if (this.prefs.formatOnSave && f.lsp) {
+        const edits = await api().lsp.format(f.path, f.model.getOptions().tabSize, f.model.getOptions().insertSpaces).catch(() => []);
+        if (edits.length && this.active === f) {
+          this.editor.pushUndoStop();
+          this.editor.executeEdits('format', edits.map((e) => ({ range: new monaco.Range(e.range.start.line + 1, e.range.start.character + 1, e.range.end.line + 1, e.range.end.character + 1), text: e.newText })));
+          this.editor.pushUndoStop();
+        }
+      }
       await api().fs.writeFile(f.path, f.model.getValue());
       f.savedVersion = f.model.getAlternativeVersionId();
       this.renderTabs();
+      this.onSaved(f.path);
       toast(`Saved ${basename(f.path)}`);
     } catch (err) {
       toast(`Save failed: ${(err as Error).message}`, 'error');
@@ -486,6 +651,7 @@ export class EditorArea {
     await api().fs.writeFile(tab.path, tab.model.getValue());
     tab.savedVersion = tab.model.getAlternativeVersionId();
     this.renderTabs();
+    this.onSaved(tab.path);
     toast(`Saved ${basename(tab.path)}`);
   }
 
@@ -514,6 +680,14 @@ export class EditorArea {
     }
   }
 
+  get openFiles(): string[] {
+    return this.tabs.filter((t): t is FileTab => t.kind === 'file').map((t) => t.path);
+  }
+
+  get activeIsView(): string | null {
+    return this.active?.kind === 'view' ? this.active.key : null;
+  }
+
   get activePath(): string | null {
     return this.active?.kind === 'file' ? this.active.path : null;
   }
@@ -527,6 +701,8 @@ export class EditorArea {
       const pos = this.editor.getPosition();
       this.onActiveChange(tab.path, pos?.lineNumber, pos?.column);
       this.renderTestMarks();
+      this.renderCoverage();
+      this.renderReview();
     } else if (tab.kind === 'diff') {
       this.diffEditor.setModel({ original: tab.original, modified: tab.modified });
       this.onActiveChange(null);

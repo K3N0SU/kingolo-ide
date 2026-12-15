@@ -5,6 +5,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface CompletionState {
   enabled: boolean;
+  delayMs?: number;
 }
 
 export function registerInlineCompletions(state: CompletionState, languageOf: (m: monaco.editor.ITextModel) => string): monaco.IDisposable {
@@ -12,7 +13,7 @@ export function registerInlineCompletions(state: CompletionState, languageOf: (m
   return monaco.languages.registerInlineCompletionsProvider('*', {
     provideInlineCompletions: async (model, position, _ctx, token) => {
       if (!state.enabled || model.uri.scheme !== 'file') return { items: [] };
-      await sleep(350);
+      await sleep(state.delayMs ?? 350);
       if (token.isCancellationRequested) return { items: [] };
       const id = ++seq;
       const sub = token.onCancellationRequested(() => api().ai.cancel(id));

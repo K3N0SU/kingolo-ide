@@ -1,0 +1,126 @@
+.ir-removed {
+  background: var(--red-soft);
+}
+.ir-removed-gutter {
+  border-left: 3px solid var(--red);
+  margin-left: 3px;
+}
+.ir-added {
+  background: var(--green-soft);
+}
+.ir-added-gutter {
+  border-left: 3px solid var(--green);
+  margin-left: 3px;
+}
+.ir-zone {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  padding-left: 8px;
+}
+.ir-zone.added {
+  background: var(--green-soft);
+  border-left: 3px solid var(--green);
+  color: var(--text);
+}
+.ir-zone.removed {
+  background: var(--red-soft);
+  border-left: 3px solid var(--red);
+  color: var(--text-dim);
+  text-decoration: line-through;
+  text-decoration-color: rgba(247, 118, 142, 0.5);
+}
+.ir-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 16px;
+  padding: 2px 3px 2px 8px;
+  background: var(--bg-4);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
+  transform: translateY(-1px);
+}
+.ir-bar.decided.keep {
+  border-color: var(--green);
+  color: var(--green);
+}
+.ir-bar.decided.reject {
+  border-color: var(--red);
+  color: var(--red);
+}
+.ir-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  margin-right: 4px;
+}
+.ir-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 11.5px;
+}
+.ir-btn:hover {
+  background: var(--bg-5);
+}
+.ir-btn.keep {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.ir-btn.reject:hover {
+  color: var(--red);
+}
+.next-edit-old {
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+  background: var(--red-soft);
+}
+.next-edit-new {
+  color: var(--green) !important;
+  background: var(--green-soft);
+  border-radius: 2px;
+  margin-left: 1px;
+}
+.next-edit-more {
+  border-bottom: 1px dashed var(--accent);
+}
+.next-edit-hint {
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg-0);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.cov-hit {
+  border-left: 3px solid rgba(95, 211, 141, 0.7);
+  margin-left: 2px;
+}
+.cov-miss {
+  border-left: 3px solid rgba(247, 118, 142, 0.8);
+  margin-left: 2px;
+}
+.cov-partial {
+  border-left: 3px solid rgba(229, 181, 103, 0.85);
+  margin-left: 2px;
+}
+.cov-miss-line {
+  background: rgba(247, 118, 142, 0.06);
+}
