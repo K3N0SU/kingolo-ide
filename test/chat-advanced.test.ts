@@ -62,9 +62,11 @@ describe('chat modes and tools', () => {
   });
 
   it('plan mode refuses a write the model attempts anyway', async () => {
-    const { root, chat } = setup((req, n) => (n === 0 ? turn('', call('write_file', { repo: 'app', path: 'a.txt', content: 'x' })) : turn(`result: ${JSON.stringify(lastResult(req))}`)), { 'README.md': 'hi\n' });
+    const { root, chat, provider } = setup((req, n) => (n === 0 ? turn('', call('write_file', { repo: 'app', path: 'a.txt', content: 'x' })) : turn(`result: ${JSON.stringify(lastResult(req))}`)), { 'README.md': 'hi\n' });
     await chat.send('p', 'plan something', 'plan');
     expect(fs.existsSync(path.join(root, 'a.txt'))).toBe(false);
+    expect(chat.proposal('p')).toBeNull();
+    expect(lastResult(provider.calls[1])).toMatchObject({ error: 'write_file is not available in plan mode' });
   });
 
   it('remember writes the memory file and later prompts include it', async () => {

@@ -390,6 +390,9 @@ export class ChatService extends EventEmitter {
     const a = call.args ?? {};
     const label = prefix ? `${prefix} › ${describeCall(call)}` : describeCall(call);
     try {
+      if (!chatTools(mode, { ...this.extras(), delegate: true }).some((t) => t.name === call.name)) {
+        return this.toolDone(s, call, label, { error: `${call.name} is not available in ${mode} mode` });
+      }
       if (call.name === 'write_file' || call.name === 'edit_file') {
         const repo = String(a.repo ?? '');
         const file = this.opts.workspace.resolve(repo, String(a.path ?? ''));
