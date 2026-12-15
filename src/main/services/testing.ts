@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { TestFramework, TestItem, TestResult, TestRunResult } from '../../shared/types';
+import type { FileCoverage, TestFramework, TestItem, TestResult, TestRunResult } from '../../shared/types';
 import { walk } from './search';
 import { runCommand } from './shell';
 
@@ -25,6 +25,7 @@ export function detectFrameworks(root: string): TestFramework[] {
     if (deps.vitest || /\bvitest\b/.test(scripts)) out.push('vitest');
     if (deps.jest || deps['ts-jest'] || /\bjest\b/.test(scripts) || pkg.jest) out.push('jest');
     if (deps.mocha || /\bmocha\b/.test(scripts)) out.push('mocha');
+    if (/\bnode\s+(?:[^&|;]*\s)?--test\b/.test(scripts)) out.push('node');
   }
   const pyproject = exists(root, 'pyproject.toml') ? fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8') : '';
   const setupCfg = exists(root, 'setup.cfg') ? fs.readFileSync(path.join(root, 'setup.cfg'), 'utf8') : '';
@@ -43,6 +44,7 @@ export function isTestFile(framework: TestFramework, file: string): boolean {
   switch (framework) {
     case 'vitest':
     case 'jest':
+    case 'node':
       return /\.(test|spec)\.[cm]?[jt]sx?$/.test(base) || (/\/__tests__\//.test(norm) && /\.[cm]?[jt]sx?$/.test(base));
     case 'mocha':
       return /\.(test|spec)\.[cm]?[jt]s$/.test(base) || (/\/test\//.test(norm) && /\.[cm]?js$/.test(base));
@@ -72,7 +74,7 @@ function unquote(s: string): string {
 export function parseTestSource(framework: TestFramework, text: string, file = ''): Found[] {
   const lines = text.split(/\r?\n/);
   const out: Found[] = [];
-  if (framework === 'vitest' || framework === 'jest' || framework === 'mocha') {
+  if (framework === 'vitest' || framework === 'jest' || framework === 'mocha' || framework === 'node') {
     const stack: Array<{ indent: number; name: string }> = [];
     const re = /^(\s*)(describe|suite|context|it|test|specify)(?:\.(?:only|skip|concurrent|each\([^)]*\)|todo))?\s*\(\s*(['"`])((?:\\.|(?!\3).)*)\3/;
     lines.forEach((l, i) => {
@@ -178,25 +180,69 @@ export interface TestScope {
   test?: { fullName: string; name: string; segments?: string[] };
 }
 
-export function buildTestCommand(framework: TestFramework, root: string, scope: TestScope, report: string): string {
+function canResolve(root: string, id: string): boolean {
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'node_modules', id, 'package.json'))) return true;
+    if (path.dirname(dir) === dir) return false;
+  }
+}
+
+export function coverageSupported(framework: TestFramework, root: string): boolean {
+  switch (framework) {
+    case 'node':
+    case 'jest':
+    case 'go':
+      return true;
+    case 'vitest':
+      return canResolve(root, '@vitest/coverage-v8') || canResolve(root, '@vitest/coverage-istanbul');
+    case 'pytest':
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function buildTestCommand(framework: TestFramework, root: string, scope: TestScope, report: string, coverageFile?: string): string {
   const rel = scope.file ? path.relative(root, scope.file).replace(/\\/g, '/') : '';
   const t = scope.test;
+  const cov = coverageFile && coverageSupported(framework, root) ? coverageFile : '';
   switch (framework) {
     case 'vitest':
-      return [localBin(root, 'vitest'), 'run', rel && q(rel), t && `-t ${q(`${(t.segments ?? [t.fullName]).map(escapeRe).join('(?: > | )')}$`)}`, '--reporter=json', `--outputFile=${q(report)}`].filter(Boolean).join(' ');
+      return [
+        localBin(root, 'vitest'),
+        'run',
+        rel && q(rel),
+        t && `-t ${q(`${(t.segments ?? [t.fullName]).map(escapeRe).join('(?: > | )')}$`)}`,
+        '--reporter=json',
+        `--outputFile=${q(report)}`,
+        cov && `--coverage.enabled --coverage.reporter=lcov --coverage.reportsDirectory=${q(path.dirname(cov))}`,
+      ]
+        .filter(Boolean)
+        .join(' ');
     case 'jest':
-      return [localBin(root, 'jest'), rel && q(rel), t && `-t ${q(`^${escapeRe(t.fullName)}$`)}`, '--json', `--outputFile=${q(report)}`].filter(Boolean).join(' ');
+      return [localBin(root, 'jest'), rel && q(rel), t && `-t ${q(`^${escapeRe(t.fullName)}$`)}`, '--json', `--outputFile=${q(report)}`, cov && `--coverage --coverageReporters=lcov --coverageDirectory=${q(path.dirname(cov))}`].filter(Boolean).join(' ');
+    case 'node':
+      return [
+        'node --test',
+        t && `--test-name-pattern=${q(`^${escapeRe(t.name)}$`)}`,
+        cov && `--experimental-test-coverage --test-reporter=lcov --test-reporter-destination=${q(cov)}`,
+        `--test-reporter=junit --test-reporter-destination=${q(report)}`,
+        '--test-reporter=spec --test-reporter-destination=stdout',
+        rel && q(rel),
+      ]
+        .filter(Boolean)
+        .join(' ');
     case 'mocha':
       return [localBin(root, 'mocha'), rel && q(rel), t && `-g ${q(escapeRe(t.fullName))}`, '--reporter json', `--reporter-option output=${q(report)}`].filter(Boolean).join(' ');
     case 'pytest': {
       const target = rel ? q(t ? `${rel}::${t.fullName}` : rel) : '';
-      return ['python -m pytest', target, '-q', `--junitxml=${q(report)}`].filter(Boolean).join(' ');
+      return ['python -m pytest', target, '-q', `--junitxml=${q(report)}`, cov && `--cov --cov-report=lcov:${q(cov)}`].filter(Boolean).join(' ');
     }
     case 'cargo':
       return ['cargo test', t && q(t.fullName), t && '-- --exact'].filter(Boolean).join(' ');
     case 'go': {
       const pkg = rel ? `./${path.posix.dirname(rel)}` : './...';
-      return ['go test -json', pkg, t && `-run ${q(`^${t.name}$`)}`].filter(Boolean).join(' ');
+      return ['go test -json', cov && `-coverprofile=${q(cov)}`, pkg, t && `-run ${q(`^${t.name}$`)}`].filter(Boolean).join(' ');
     }
     case 'gradle': {
       const wrapper = fs.existsSync(path.join(root, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew'));
@@ -282,6 +328,114 @@ export function parseJunitXml(xml: string, style: 'pytest' | 'java'): TestResult
   return out;
 }
 
+export function parseNodeJunit(xml: string): TestResult[] {
+  const out: TestResult[] = [];
+  const suites: string[] = [];
+  const re = /<testsuite\b([^>]*?)(\/?)>|<\/testsuite>|<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) {
+    if (m[0].startsWith('</testsuite')) suites.pop();
+    else if (m[0].startsWith('<testsuite')) {
+      if (!m[2]) suites.push(attr(m[1], 'name') ?? '');
+    } else {
+      const head = m[3];
+      const body = m[5] ?? '';
+      const name = attr(head, 'name') ?? '';
+      const fail = /<failure\b([^>]*?)(?:\/>|>([\s\S]*?)<\/failure>)/.exec(body);
+      const skipped = /<skipped\b/.test(body);
+      out.push({
+        fullName: [...suites, name].join(' '),
+        file: attr(head, 'file'),
+        status: fail || attr(head, 'failure') ? 'failed' : skipped ? 'skipped' : 'passed',
+        message: fail ? xmlDecode(`${attr(fail[1], 'message') ?? ''}\n${fail[2] ?? ''}`.trim()) : undefined,
+        durationMs: attr(head, 'time') ? Math.round(Number(attr(head, 'time')) * 1000) : undefined,
+      });
+    }
+  }
+  return out;
+}
+
+export function parseLcov(text: string, root: string): FileCoverage[] {
+  const out: FileCoverage[] = [];
+  let cur: { file: string; lines: Map<number, number>; branches: Map<number, { hit: number; total: number }> } | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('SF:')) cur = { file: path.resolve(root, line.slice(3)), lines: new Map(), branches: new Map() };
+    else if (!cur) continue;
+    else if (line.startsWith('DA:')) {
+      const [ln, hits] = line.slice(3).split(',').map(Number);
+      if (Number.isFinite(ln)) cur.lines.set(ln, (cur.lines.get(ln) ?? 0) + (hits || 0));
+    } else if (line.startsWith('BRDA:')) {
+      const [ln, , , taken] = line.slice(5).split(',');
+      const b = cur.branches.get(Number(ln)) ?? { hit: 0, total: 0 };
+      b.total++;
+      if (taken !== '-' && Number(taken) > 0) b.hit++;
+      cur.branches.set(Number(ln), b);
+    } else if (line === 'end_of_record') {
+      const covered: number[] = [];
+      const uncovered: number[] = [];
+      const partial: number[] = [];
+      for (const [ln, hits] of [...cur.lines].sort((a, b) => a[0] - b[0])) {
+        const br = cur.branches.get(ln);
+        if (hits === 0) uncovered.push(ln);
+        else if (br && br.hit < br.total) partial.push(ln);
+        else covered.push(ln);
+      }
+      out.push({ file: cur.file, covered, uncovered, partial });
+      cur = null;
+    }
+  }
+  return out;
+}
+
+export function parseGoCoverProfile(text: string, root: string): FileCoverage[] {
+  const mod = /^module\s+(\S+)/m.exec(fs.existsSync(path.join(root, 'go.mod')) ? fs.readFileSync(path.join(root, 'go.mod'), 'utf8') : '')?.[1] ?? '';
+  const files = new Map<string, Map<number, number>>();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(.+?):(\d+)\.\d+,(\d+)\.\d+ \d+ (\d+)$/.exec(line.trim());
+    if (!m) continue;
+    const rel = mod && m[1].startsWith(`${mod}/`) ? m[1].slice(mod.length + 1) : m[1];
+    const file = path.resolve(root, rel);
+    const lines = files.get(file) ?? new Map<number, number>();
+    for (let ln = Number(m[2]); ln <= Number(m[3]); ln++) lines.set(ln, Math.max(lines.get(ln) ?? 0, Number(m[4])));
+    files.set(file, lines);
+  }
+  return [...files].map(([file, lines]) => {
+    const sorted = [...lines].sort((a, b) => a[0] - b[0]);
+    return { file, covered: sorted.filter(([, c]) => c > 0).map(([l]) => l), uncovered: sorted.filter(([, c]) => c === 0).map(([l]) => l), partial: [] };
+  });
+}
+
+export type RerunVerdict = 'passed' | 'failed' | 'flaky';
+
+export function classifyReruns(statuses: Array<TestResult['status'] | undefined>): RerunVerdict {
+  const ran = statuses.filter((x): x is TestResult['status'] => x === 'passed' || x === 'failed');
+  if (!ran.length) return 'failed';
+  if (ran.every((x) => x === 'passed')) return 'passed';
+  if (ran.every((x) => x === 'failed')) return 'failed';
+  return 'flaky';
+}
+
+export function affectedTestFiles(saved: string, testFiles: Array<{ file: string; text: string }>): string[] {
+  const norm = (p: string) => path.resolve(p).toLowerCase().replace(/\.(?:[cm]?[jt]sx?|py)$/, '');
+  const target = norm(saved);
+  const savedBase = path.basename(saved).replace(/\.[^.]+$/, '');
+  const out: string[] = [];
+  for (const t of testFiles) {
+    if (norm(t.file) === target) {
+      out.push(t.file);
+      continue;
+    }
+    const specs = [...t.text.matchAll(/(?:from\s+|require\(\s*|import\(\s*|import\s+)['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    const pyMods = [...t.text.matchAll(/^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm)].map((m) => (m[1] ?? m[2]).split('.').pop() ?? '');
+    const hit =
+      specs.some((sp) => sp.startsWith('.') && norm(path.resolve(path.dirname(t.file), sp)).replace(/[\\/]index$/, '') === target.replace(/[\\/]index$/, '')) ||
+      (/\.py$/.test(saved) && pyMods.includes(savedBase));
+    if (hit) out.push(t.file);
+  }
+  return out;
+}
+
 export function parseCargoOutput(text: string): TestResult[] {
   const out: TestResult[] = [];
   const failures = new Map<string, string>();
@@ -331,12 +485,15 @@ export interface RunTestsOptions {
   signal?: AbortSignal;
   onOutput?: (text: string) => void;
   timeoutMs?: number;
+  coverage?: boolean;
 }
 
 export async function runTests(framework: TestFramework, root: string, scope: TestScope, opts: RunTestsOptions = {}): Promise<TestRunResult> {
   const reportDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'kingolo-tests-'));
-  const report = path.join(reportDir, framework === 'pytest' ? 'report.xml' : 'report.json');
-  const command = buildTestCommand(framework, root, scope, report);
+  const report = path.join(reportDir, framework === 'pytest' || framework === 'node' ? 'report.xml' : 'report.json');
+  const covFile = opts.coverage ? path.join(reportDir, 'coverage', framework === 'go' ? 'cover.out' : 'lcov.info') : undefined;
+  if (covFile) await fsp.mkdir(path.dirname(covFile), { recursive: true });
+  const command = buildTestCommand(framework, root, scope, report, covFile);
   const started = Date.now();
   opts.onOutput?.(`$ ${command}\n`);
   const res = await runCommand(command, {
@@ -351,6 +508,7 @@ export async function runTests(framework: TestFramework, root: string, scope: Te
     if (framework === 'vitest' || framework === 'jest') results = parseJestJson(await fsp.readFile(report, 'utf8'));
     else if (framework === 'mocha') results = parseMochaJson(fs.existsSync(report) ? await fsp.readFile(report, 'utf8') : res.output);
     else if (framework === 'pytest') results = parseJunitXml(await fsp.readFile(report, 'utf8'), 'pytest');
+    else if (framework === 'node') results = parseNodeJunit(await fsp.readFile(report, 'utf8'));
     else if (framework === 'cargo') results = parseCargoOutput(res.output);
     else if (framework === 'go') results = parseGoJson(res.output);
     else {
@@ -359,8 +517,16 @@ export async function runTests(framework: TestFramework, root: string, scope: Te
     }
   } catch {
   }
+  let coverage: FileCoverage[] | undefined;
+  if (covFile && fs.existsSync(covFile)) {
+    try {
+      const text = await fsp.readFile(covFile, 'utf8');
+      coverage = framework === 'go' ? parseGoCoverProfile(text, root) : parseLcov(text, root);
+    } catch {
+    }
+  }
   await fsp.rm(reportDir, { recursive: true, force: true }).catch(() => {});
-  return { framework, root, command, exitCode: res.exitCode, results, output: res.output, cancelled: res.cancelled };
+  return { framework, root, command, exitCode: res.exitCode, results, output: res.output, cancelled: res.cancelled, coverage };
 }
 
 export function matchResult(item: TestItem, results: TestResult[]): TestResult | undefined {

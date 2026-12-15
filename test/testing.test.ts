@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  affectedTestFiles,
+  classifyReruns,
+  parseGoCoverProfile,
+  parseLcov,
   localBin,
   buildTestCommand,
   detectFrameworks,
@@ -181,5 +185,78 @@ describe('localBin', () => {
 
   it('falls back to npx when nothing is installed', () => {
     expect(localBin(path.parse(repoRoot).root, 'definitely-not-installed-tool')).toBe('npx --no-install definitely-not-installed-tool');
+  });
+});
+
+describe('node:test runner, coverage, reruns and watch targets', () => {
+  const nodeRepo = () => {
+    const { roots } = makeRepos({
+      lib: {
+        'package.json': JSON.stringify({ scripts: { test: 'node --test' } }),
+        'src/sign.js': "exports.sign = (x) => {\n  if (x > 0) return 'pos';\n  if (x < 0) return 'neg';\n  return 'zero';\n};\nexports.unused = () => 1;\n",
+        'test/sign.test.js': "const { describe, it, test } = require('node:test');\nconst assert = require('node:assert');\nconst { sign } = require('../src/sign');\ndescribe('sign', () => {\n  it('positive', () => assert.equal(sign(1), 'pos'));\n  it('broken', () => assert.equal(sign(1), 'neg'));\n});\ntest('top level', () => {});\n",
+      },
+    });
+    return roots[0];
+  };
+
+  it('detects, discovers and runs node --test with real coverage', async () => {
+    const root = nodeRepo();
+    expect(detectFrameworks(root)).toEqual(['node']);
+    const items = await discoverTests(root, 'node');
+    expect(items.map((i) => i.fullName)).toEqual(['sign positive', 'sign broken', 'top level']);
+    const res = await runTests('node', root, {}, { coverage: true });
+    expect(res.results.map((r) => `${r.fullName}=${r.status}`)).toEqual(['sign positive=passed', 'sign broken=failed', 'top level=passed']);
+    expect(res.results[1].message).toMatch(/'pos' == 'neg'|pos.*neg/);
+    expect(matchResult(items[1], res.results)?.status).toBe('failed');
+    const cov = res.coverage!.find((c) => c.file.toLowerCase().endsWith(path.join('src', 'sign.js').toLowerCase()))!;
+    expect(cov).toBeTruthy();
+    expect(cov.uncovered).toEqual(expect.arrayContaining([3, 4]));
+    expect(cov.covered).toContain(1);
+  });
+
+  it('runs a single nested node test by name', async () => {
+    const root = nodeRepo();
+    const items = await discoverTests(root, 'node');
+    const res = await runTests('node', root, { file: items[0].file, test: { fullName: items[0].fullName, name: items[0].name, segments: items[0].segments } });
+    const ran = res.results.filter((r) => r.status !== 'skipped');
+    expect(ran.map((r) => `${r.fullName}=${r.status}`)).toEqual(['sign positive=passed']);
+  });
+
+  it('parses lcov with branch data into covered, partial and uncovered lines', () => {
+    const lcov = 'TN:\nSF:src/a.js\nDA:1,3\nDA:2,1\nDA:3,0\nBRDA:2,0,0,1\nBRDA:2,0,1,0\nend_of_record\nSF:/abs/b.js\nDA:5,2\nend_of_record\n';
+    const out = parseLcov(lcov, '/repo');
+    expect(out[0]).toEqual({ file: path.resolve('/repo', 'src/a.js'), covered: [1], partial: [2], uncovered: [3] });
+    expect(out[1].file).toBe(path.resolve('/abs/b.js'));
+  });
+
+  it('parses Go cover profiles relative to the module', () => {
+    const { roots } = makeRepos({ g: { 'go.mod': 'module example.com/m\n\ngo 1.22\n' } });
+    const prof = 'mode: set\nexample.com/m/calc/add.go:3.24,5.2 1 1\nexample.com/m/calc/add.go:7.20,9.2 1 0\n';
+    const [c] = parseGoCoverProfile(prof, roots[0]);
+    expect(c.file).toBe(path.resolve(roots[0], 'calc/add.go'));
+    expect(c.covered).toEqual([3, 4, 5]);
+    expect(c.uncovered).toEqual([7, 8, 9]);
+  });
+
+  it('classifies reruns as passed, failed or flaky', () => {
+    expect(classifyReruns(['failed', 'passed', 'failed'])).toBe('flaky');
+    expect(classifyReruns(['failed', 'failed'])).toBe('failed');
+    expect(classifyReruns(['passed', 'skipped'])).toBe('passed');
+    expect(classifyReruns([undefined])).toBe('failed');
+  });
+
+  it('finds the tests affected by a saved file', () => {
+    const root = path.resolve('/repo');
+    const tests = [
+      { file: path.join(root, 'test/sign.test.js'), text: "const { sign } = require('../src/sign');" },
+      { file: path.join(root, 'test/other.test.ts'), text: "import { x } from '../src/other';" },
+      { file: path.join(root, 'test/idx.test.ts'), text: "import * as lib from '../src';" },
+      { file: path.join(root, 'tests/test_calc.py'), text: 'from calc import add\n' },
+    ];
+    expect(affectedTestFiles(path.join(root, 'src/sign.js'), tests)).toEqual([tests[0].file]);
+    expect(affectedTestFiles(path.join(root, 'test/other.test.ts'), tests)).toEqual([tests[1].file]);
+    expect(affectedTestFiles(path.join(root, 'src/index.ts'), tests)).toEqual([tests[2].file]);
+    expect(affectedTestFiles(path.join(root, 'calc.py'), tests)).toEqual([tests[3].file]);
   });
 });
