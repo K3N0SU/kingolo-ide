@@ -1,0 +1,36 @@
+{
+  "name": "clickscript",
+  "version": "0.1.0",
+  "description": "Desktop IDE with a Gemini-driven multi-agent task orchestrator",
+  "main": "out/main/main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && vite build && node scripts/build-main.mjs",
+    "start": "electron .",
+    "dev": "npm run build && electron .",
+    "test": "vitest run",
+    "screenshot": "node scripts/screenshot.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
+    "electron": "^45.7.0",
+    "esbuild": "^0.28.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "monaco-editor": "^0.58.0",
+    "node-pty": "^1.1.0",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true,
+    "protobufjs@7.6.6": true
+  }
+}
