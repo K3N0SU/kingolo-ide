@@ -17,7 +17,7 @@ self.MonacoEnvironment = {
   },
 };
 
-monaco.editor.defineTheme('clickscript', {
+monaco.editor.defineTheme('kingolo', {
   base: 'vs-dark',
   inherit: true,
   rules: [
@@ -121,7 +121,7 @@ export class EditorArea {
       'div',
       { class: 'editor-empty' },
       h('div', { class: 'empty-mark' }, icon('agents', 40)),
-      h('div', { class: 'empty-title' }, 'ClickScript'),
+      h('div', { class: 'empty-title' }, 'Kingolo IDE'),
       h('div', { class: 'empty-sub' }, 'Open a file from the explorer, or describe a job in the Agents panel.'),
       h(
         'div',
@@ -143,14 +143,14 @@ export class EditorArea {
     };
     this.editor = monaco.editor.create(this.host, {
       ...shared,
-      theme: 'clickscript',
+      theme: 'kingolo',
       minimap: { enabled: true, scale: 1, renderCharacters: false },
       cursorBlinking: 'smooth',
       renderLineHighlight: 'all',
       bracketPairColorization: { enabled: true },
       guides: { indentation: true },
     });
-    this.diffEditor = monaco.editor.createDiffEditor(this.diffHost, { ...shared, theme: 'clickscript', readOnly: true, renderSideBySide: true, minimap: { enabled: false } });
+    this.diffEditor = monaco.editor.createDiffEditor(this.diffHost, { ...shared, theme: 'kingolo', readOnly: true, renderSideBySide: true, minimap: { enabled: false } });
     this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
     this.editor.onDidChangeCursorPosition((e) => this.onActiveChange(this.active?.kind === 'file' ? this.active.path : null, e.position.lineNumber, e.position.column));
     this.setupLsp();

@@ -97,7 +97,7 @@ describe('git service', () => {
 
   it('creates a worktree, diffs its changes and removes it', async () => {
     const root = await initRepo({ 'src/app.ts': 'export const a = 1;\n' });
-    const wt = path.join(tempDir('clickscript-wt-'), 'repo');
+    const wt = path.join(tempDir('kingolo-wt-'), 'repo');
     const base = await g.addWorktree(root, wt);
     fs.writeFileSync(path.join(wt, 'src/app.ts'), 'export const a = 2;\n');
     fs.writeFileSync(path.join(wt, 'src/extra.ts'), 'export {};\n');

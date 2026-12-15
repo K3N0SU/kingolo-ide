@@ -153,7 +153,7 @@ export interface ServerSpec {
 export function typescriptServerSpec(): ServerSpec | null {
   try {
     const pkg = require.resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`);
-    const exe = path.join(path.dirname(pkg), 'lib', process.platform === 'win32' ? 'tsc.exe' : 'tsc');
+    const exe = path.join(path.dirname(pkg), 'lib', process.platform === 'win32' ? 'tsc.exe' : 'tsc').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
     if (!fs.existsSync(exe)) return null;
     return { id: 'typescript', command: exe, args: ['--lsp', '--stdio'], languages: ['typescript', 'javascript', 'typescriptreact', 'javascriptreact'] };
   } catch {

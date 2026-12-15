@@ -1,12 +1,12 @@
-import type { ClickScriptApi } from '../../shared/api';
+import type { KingoloApi } from '../../shared/api';
 
 declare global {
   interface Window {
-    api: ClickScriptApi;
+    api: KingoloApi;
   }
 }
 
-export const api = (): ClickScriptApi => window.api;
+export const api = (): KingoloApi => window.api;
 
 type Child = Node | string | number | null | undefined | false;
 type Props = Record<string, unknown> & { class?: string; text?: string; style?: Partial<CSSStyleDeclaration> };

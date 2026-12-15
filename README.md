@@ -1,8 +1,8 @@
-# ClickScript
+# Kingolo IDE
 
-ClickScript is a desktop IDE (Electron, Monaco, xterm.js) with a built-in task orchestrator. You describe a job in plain language; a planner agent backed by Google Gemini splits it into tasks with dependencies, and worker agents run those tasks in parallel across the repos in your workspace: reading code, editing files, searching, and running shell commands such as builds and tests. Jobs run in the background with live status and logs, and can be cancelled, retried and resumed after a restart.
+Kingolo IDE is a desktop IDE (Electron, Monaco, xterm.js) with a built-in task orchestrator. You describe a job in plain language; a planner agent backed by Google Gemini splits it into tasks with dependencies, and worker agents run those tasks in parallel across the repos in your workspace: reading code, editing files, searching, and running shell commands such as builds and tests. Jobs run in the background with live status and logs, and can be cancelled, retried and resumed after a restart.
 
-![ClickScript running a two-repo job](docs/screenshot.png)
+![Kingolo IDE running a two-repo job](docs/screenshot.png)
 
 The screenshot shows a job run with the scripted provider in worktree mode. Each repo got its TODO fixed, both repos were built, and the web app's contract test ran against the freshly built API service. The diffs are waiting for review on the right, and the job log for the test task is open at the bottom.
 
@@ -59,7 +59,7 @@ npm test           # vitest
 
 npm 11 blocks dependency install scripts by default. If `npm install` reports that node-pty or esbuild scripts were skipped, run `npm approve-scripts node-pty esbuild protobufjs` and then `npm rebuild`. If Electron's binary is missing, run `node node_modules/electron/install.js`.
 
-Without an API key the app uses the scripted provider, which plans a fixed job over whatever repos are open: inspect each repo, build it with the detected command (`npm run build`, Gradle, Cargo or make), run tests that depend on every build, and write a report. If the request asks to fix TODOs it also adds an edit task per repo. Set `CLICKSCRIPT_DEMO=1` to open the two example repos in `examples/` on first start.
+Without an API key the app uses the scripted provider, which plans a fixed job over whatever repos are open: inspect each repo, build it with the detected command (`npm run build`, Gradle, Cargo or make), run tests that depend on every build, and write a report. If the request asks to fix TODOs it also adds an edit task per repo. Set `KINGOLO_DEMO=1` to open the two example repos in `examples/` on first start.
 
 To use Gemini, open Settings, choose Google Gemini, paste a key from Google AI Studio and save.
 

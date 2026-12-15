@@ -9,12 +9,12 @@ import { harness, initRepo, makeRepos, statusOf, tempDir } from './helpers';
 const examples = path.resolve(__dirname, '../examples');
 
 function copyExamples(): string[] {
-  const base = tempDir('clickscript-e2e-');
+  const base = tempDir('kingolo-e2e-');
   return ['web-app', 'api-service'].map((name) => {
     const dest = path.join(base, name);
     fs.cpSync(path.join(examples, name), dest, {
       recursive: true,
-      filter: (src) => !/[\\/](dist|\.clickscript)([\\/]|$)/.test(src),
+      filter: (src) => !/[\\/](dist|\.kingolo)([\\/]|$)/.test(src),
     });
     return dest;
   });
@@ -45,7 +45,7 @@ describe('end to end with real shell commands', () => {
     expect(run.tasks.find((t) => t.id === 'test-web-app')?.title).toBe('Test web-app against api-service');
     expect(fs.existsSync(path.join(roots[0], 'dist', 'bundle.js'))).toBe(true);
     expect(JSON.parse(fs.readFileSync(path.join(roots[1], 'dist', 'routes.json'), 'utf8'))).toHaveLength(2);
-    expect(fs.readFileSync(path.join(roots[0], '.clickscript', 'build-report.md'), 'utf8')).toContain('test-web-app: ok');
+    expect(fs.readFileSync(path.join(roots[0], '.kingolo', 'build-report.md'), 'utf8')).toContain('test-web-app: ok');
     expect(logs.join('')).toContain('bundled 2 file(s)');
     expect(logs.join('')).toContain('compiled 2 route(s)');
     expect(logs.join('')).toContain('contract ok: 2 routes served by api-service');
@@ -111,7 +111,7 @@ describe('end to end with real shell commands', () => {
     for (const r of roots) await initRepo({}, r);
     const workspace = new Workspace(roots);
     const provider = new MockProvider(createDemoScript(workspace, 0));
-    const h = harness(roots, provider, { concurrency: 3, decide: () => 'always-repo', isolation: 'worktree', worktreeDir: tempDir('clickscript-wts-') });
+    const h = harness(roots, provider, { concurrency: 3, decide: () => 'always-repo', isolation: 'worktree', worktreeDir: tempDir('kingolo-wts-') });
     const run = await h.orchestrator.waitForRun(h.orchestrator.startRun('Fix the TODOs in every repo, then build and test'));
 
     expect(run.status).toBe('done');

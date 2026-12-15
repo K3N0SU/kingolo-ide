@@ -50,7 +50,7 @@ function repoSummary(workspace: Workspace): string {
 
 export function plannerSystemPrompt(workspace: Workspace, context?: string): string {
   return [
-    'You are the planning agent of ClickScript, a desktop IDE. Break the user request into a small set of concrete tasks for worker agents.',
+    'You are the planning agent of Kingolo IDE, a desktop IDE. Break the user request into a small set of concrete tasks for worker agents.',
     'Workers can list directories, read, write and search files, and run shell commands (builds, tests) in one repo each.',
     'Use the read-only tools first if you need to look at the repos. Then call submit_plan exactly once.',
     'Keep tasks independent where possible so they run in parallel; use dependsOn only for real ordering needs.',
@@ -63,7 +63,7 @@ export function plannerSystemPrompt(workspace: Workspace, context?: string): str
 
 export function workerSystemPrompt(workspace: Workspace, task: PlannedTask, depSummaries: string[], context?: string): string {
   return [
-    'You are a worker agent in ClickScript. Complete exactly one task using the tools, then call finish.',
+    'You are a worker agent in Kingolo IDE. Complete exactly one task using the tools, then call finish.',
     'Call fail if the task cannot be done. Shell commands and writes outside the workspace may be denied by the user; if so, report it with fail.',
     `Task id: ${task.id}`,
     `Title: ${task.title}`,

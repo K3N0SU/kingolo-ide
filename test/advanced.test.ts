@@ -58,7 +58,7 @@ class CrashableStore extends RunStore {
 describe('crash-safe job persistence', () => {
   it('restores an interrupted run after a restart and resumes only the unfinished tasks', async () => {
     const { roots } = makeRepos({ repo: {} });
-    const dir = tempDir('clickscript-store-');
+    const dir = tempDir('kingolo-store-');
     const store = new CrashableStore(dir);
     const first = new MockProvider({
       plan: () => [
@@ -97,7 +97,7 @@ describe('crash-safe job persistence', () => {
 
   it('re-plans when the restart happened during planning', async () => {
     const { roots } = makeRepos({ repo: {} });
-    const dir = tempDir('clickscript-store-');
+    const dir = tempDir('kingolo-store-');
     const store = new CrashableStore(dir);
     const h1 = harness(roots, new MockProvider({ planner: [{ hang: true }], workers: {} }), { store });
     const id = h1.orchestrator.startRun('plan slowly');
@@ -137,7 +137,7 @@ describe('isolated worktrees and hunk review', () => {
         ],
       },
     });
-    const worktreeDir = tempDir('clickscript-wts-');
+    const worktreeDir = tempDir('kingolo-wts-');
     const h = harness([root], provider, { isolation: 'worktree', worktreeDir, decide: () => 'once' });
     const run = await h.orchestrator.waitForRun(h.orchestrator.startRun('bump values'));
     expect(run.status).toBe('done');
@@ -179,7 +179,7 @@ describe('isolated worktrees and hunk review', () => {
             : [{ call: 'write_file', args: { repo: 'app', path: 'a.txt', content: 'done\n' } }, finish('ok')],
       },
     });
-    const worktreeDir = tempDir('clickscript-wts-');
+    const worktreeDir = tempDir('kingolo-wts-');
     const h = harness([root], provider, { isolation: 'worktree', worktreeDir });
     const id = h.orchestrator.startRun('edit');
     let run = await h.orchestrator.waitForRun(id);
@@ -198,7 +198,7 @@ describe('isolated worktrees and hunk review', () => {
 
 describe('cross-repo jobs', () => {
   it('builds repo A, then runs repo B tests against A inside sibling worktrees', async () => {
-    const base = tempDir('clickscript-xrepo-');
+    const base = tempDir('kingolo-xrepo-');
     const a = await initRepo(
       { 'build.js': "require('fs').mkdirSync('dist',{recursive:true}); require('fs').writeFileSync('dist/api.json', JSON.stringify({routes:['GET /cart']}));\n", '.gitignore': 'dist/\n' },
       path.join(base, 'api'),
@@ -218,7 +218,7 @@ describe('cross-repo jobs', () => {
       ],
       workers: { 'build-api': run('api', 'node build.js', 'build'), 'test-web': run('web', 'node check.js', 'test') },
     });
-    const h = harness([a, b], provider, { isolation: 'worktree', worktreeDir: tempDir('clickscript-wts-'), decide: () => 'always-repo' });
+    const h = harness([a, b], provider, { isolation: 'worktree', worktreeDir: tempDir('kingolo-wts-'), decide: () => 'always-repo' });
     const res = await h.orchestrator.waitForRun(h.orchestrator.startRun('build api then test web'));
     expect(statusOf(res)).toMatchObject({ 'build-api': 'done', 'test-web': 'done' });
     expect(h.orchestrator.getLogs(res.id, 'test-web').map((l) => l.text).join('')).toContain('contract ok');

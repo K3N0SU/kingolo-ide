@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { ClickScriptApi } from '../shared/api';
+import type { KingoloApi } from '../shared/api';
 
 function on<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
   const listener = (_e: IpcRendererEvent, ...args: unknown[]) => cb(...(args as A));
@@ -7,7 +7,7 @@ function on<A extends unknown[]>(channel: string, cb: (...args: A) => void): () 
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
-const api: ClickScriptApi = {
+const api: KingoloApi = {
   platform: process.platform,
   workspace: {
     folders: () => ipcRenderer.invoke('workspace:folders'),

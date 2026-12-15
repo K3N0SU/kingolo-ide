@@ -25,7 +25,7 @@ export interface WorkspaceFolderInfo {
   root: string;
 }
 
-export interface ClickScriptApi {
+export interface KingoloApi {
   platform: string;
   workspace: {
     folders(): Promise<WorkspaceFolderInfo[]>;

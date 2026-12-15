@@ -32,7 +32,7 @@ const workspaceLabel = h('span', { class: 'title-workspace' });
 const titlebar = h(
   'header',
   { class: 'titlebar' },
-  h('span', { class: 'logo' }, h('span', { class: 'logo-mark' }, 'C'), 'ClickScript'),
+  h('span', { class: 'logo' }, h('span', { class: 'logo-mark' }, 'K'), 'Kingolo IDE'),
   h('button', { class: 'title-search', onclick: () => void runPalette() }, icon('search', 12), h('span', {}, 'Search files and commands'), h('kbd', {}, 'Ctrl+Shift+P')),
   workspaceLabel,
 );
@@ -314,7 +314,7 @@ async function boot(): Promise<void> {
   showPanel('terminal');
   void terminal.start(folders[0]?.root ?? '');
   await agents.load();
-  (window as unknown as { clickscript: unknown }).clickscript = {
+  (window as unknown as { kingolo: unknown }).kingolo = {
     open: (p: string, line?: number) => editor.open(p, line),
     prompt: (text: string) => agents.setPrompt(text),
     run: () => agents.start(),

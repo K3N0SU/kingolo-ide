@@ -17,7 +17,7 @@ import { SettingsStore } from './services/settings';
 import { TerminalManager } from './services/terminal';
 import { Workspace } from './services/workspace';
 
-if (process.env.CLICKSCRIPT_USER_DATA) app.setPath('userData', path.resolve(process.env.CLICKSCRIPT_USER_DATA));
+if (process.env.KINGOLO_USER_DATA) app.setPath('userData', path.resolve(process.env.KINGOLO_USER_DATA));
 
 let win: BrowserWindow | null = null;
 const pendingApprovals = new Map<string, (d: ApprovalDecision) => void>();
@@ -33,7 +33,7 @@ function createWindow(): void {
     minWidth: 1000,
     minHeight: 640,
     backgroundColor: '#0d1017',
-    title: 'ClickScript',
+    title: 'Kingolo IDE',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#0d1017', symbolColor: '#aab3c5', height: 38 },
     show: false,
@@ -66,7 +66,7 @@ app.whenReady().then(() => {
   const userData = app.getPath('userData');
   const settings = new SettingsStore(userData);
 
-  if (process.env.CLICKSCRIPT_DEMO && settings.get().workspaceFolders.length === 0) {
+  if (process.env.KINGOLO_DEMO && settings.get().workspaceFolders.length === 0) {
     const examples = path.resolve(__dirname, '../../examples');
     settings.update({ workspaceFolders: ['web-app', 'api-service'].map((n) => path.join(examples, n)) });
   }

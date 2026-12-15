@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const docs = path.join(root, 'docs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clickscript-shot-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kingolo-shot-'));
 const userData = path.join(tmp, 'profile');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
 const repos = ['web-app', 'api-service'].map((name) => {
   const dest = path.join(tmp, 'workspace', name);
   fs.cpSync(path.join(root, 'examples', name), dest, {
     recursive: true,
-    filter: (src) => !/[\\/](dist|\.clickscript)([\\/]|$)/.test(src),
+    filter: (src) => !/[\\/](dist|\.kingolo)([\\/]|$)/.test(src),
   });
   git(dest, 'init', '-q', '-b', 'main');
   git(dest, 'config', 'user.name', 'Demo');
@@ -33,7 +33,7 @@ fs.mkdirSync(docs, { recursive: true });
 
 const results = {};
 async function launch() {
-  const app = await electron.launch({ args: [root], cwd: root, env: { ...process.env, CLICKSCRIPT_USER_DATA: userData } });
+  const app = await electron.launch({ args: [root], cwd: root, env: { ...process.env, KINGOLO_USER_DATA: userData } });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows()[0];
@@ -66,11 +66,11 @@ function crash(app) {
 let { app, page } = await launch();
 try {
   const appJs = path.join(repos[0], 'src', 'app.js');
-  await page.evaluate((f) => window.clickscript.open(f), path.join(repos[1], 'src', 'routes.js'));
-  await page.evaluate((f) => window.clickscript.open(f, 8), appJs);
-  await page.evaluate(() => window.clickscript.terminalRun('git log --oneline; node --version'));
-  await page.evaluate(() => window.clickscript.prompt('Fix the TODOs in every repo, then build both and test web-app against api-service'));
-  await page.evaluate(() => window.clickscript.run());
+  await page.evaluate((f) => window.kingolo.open(f), path.join(repos[1], 'src', 'routes.js'));
+  await page.evaluate((f) => window.kingolo.open(f, 8), appJs);
+  await page.evaluate(() => window.kingolo.terminalRun('git log --oneline; node --version'));
+  await page.evaluate(() => window.kingolo.prompt('Fix the TODOs in every repo, then build both and test web-app against api-service'));
+  await page.evaluate(() => window.kingolo.run());
   await page.waitForSelector('.run-header .pill.status-done, .run-header .pill.status-failed', { timeout: 90_000 });
   results.run = (await page.textContent('.run-header .pill'))?.trim();
   results.tasks = await page.$$eval('.task-row', (rows) => rows.map((r) => `${r.querySelector('.task-title')?.textContent} = ${r.className.match(/status-(\w+)/)?.[1]}`));
@@ -100,9 +100,9 @@ try {
   results.applied = (await page.textContent('.review .pill'))?.trim();
   results.afterApply = git(repos[1], 'status', '--porcelain').trim();
 
-  await page.evaluate(() => window.clickscript.view('scm'));
+  await page.evaluate(() => window.kingolo.view('scm'));
   await page.waitForSelector('.scm-file');
-  await page.evaluate(() => window.clickscript.diff('api-service', 'src/routes.js'));
+  await page.evaluate(() => window.kingolo.diff('api-service', 'src/routes.js'));
   await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15_000 });
   await page.waitForTimeout(900);
   await shot(page, 'source-control.png');
@@ -115,8 +115,8 @@ try {
   results.palette = await page.$$eval('.palette-item .palette-label', (l) => l.map((x) => x.textContent));
   await page.keyboard.press('Escape');
 
-  await page.evaluate(() => window.clickscript.prompt('Build every repo and write a report'));
-  await page.evaluate(() => window.clickscript.run());
+  await page.evaluate(() => window.kingolo.prompt('Build every repo and write a report'));
+  await page.evaluate(() => window.kingolo.run());
   await page.waitForFunction(
     () => {
       if (!document.querySelector('.run-header .run-request')?.textContent?.startsWith('Build every repo')) return false;

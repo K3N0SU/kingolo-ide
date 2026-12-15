@@ -252,7 +252,7 @@ export function createDemoScript(workspace: Workspace, pace = 350): MockScript {
         id: 'report',
         title: 'Write build report',
         repo: first.name,
-        instructions: 'Write .clickscript/build-report.md summarising the builds.',
+        instructions: 'Write .kingolo/build-report.md summarising the builds.',
         dependsOn: [...builds, ...tests],
       });
       workers.report = [
@@ -260,7 +260,7 @@ export function createDemoScript(workspace: Workspace, pace = 350): MockScript {
           call: 'write_file',
           args: {
             repo: first.name,
-            path: '.clickscript/build-report.md',
+            path: '.kingolo/build-report.md',
             content: `# Build report\n\n${[...builds, ...tests].map((b) => `- ${b}: ok`).join('\n')}\n`,
           },
           delayMs: pace,

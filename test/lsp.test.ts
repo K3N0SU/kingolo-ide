@@ -5,7 +5,7 @@ import { LspManager, typescriptServerSpec, type LspDiagnostic } from '../src/mai
 import { tempDir } from './helpers';
 
 const spec = typescriptServerSpec();
-const dir = tempDir('clickscript-lsp-');
+const dir = tempDir('kingolo-lsp-');
 fs.writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, target: 'es2022', module: 'esnext' } }));
 const aPath = path.join(dir, 'a.ts');
 const bPath = path.join(dir, 'b.ts');

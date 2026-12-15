@@ -1,7 +1,9 @@
 {
-  "name": "clickscript",
+  "name": "kingolo-ide",
+  "productName": "Kingolo IDE",
   "version": "0.1.0",
-  "description": "Desktop IDE with a Gemini-driven multi-agent task orchestrator",
+  "description": "Desktop IDE with agentic coding, a test explorer and a JavaScript deobfuscation workbench",
+  "author": "K3N0SU",
   "main": "out/main/main.js",
   "private": true,
   "license": "MIT",
@@ -10,21 +12,31 @@
     "start": "electron .",
     "dev": "npm run build && electron .",
     "test": "vitest run",
-    "screenshot": "node scripts/screenshot.mjs"
+    "screenshot": "node scripts/screenshot.mjs",
+    "dist": "npm run build && electron-builder --win nsis portable --publish never"
   },
   "devDependencies": {
+    "@babel/generator": "^8.1.7",
+    "@babel/parser": "^8.1.7",
+    "@babel/traverse": "^8.1.7",
+    "@babel/types": "^8.1.6",
+    "@google/genai": "^3.9.0",
     "@playwright/test": "^1.66.0",
+    "@types/babel__generator": "^7.27.1",
+    "@types/babel__traverse": "^7.28.0",
     "@types/node": "^24.19.5",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "javascript-obfuscator": "^5.12.0",
+    "monaco-editor": "^0.58.0",
+    "source-map-js": "^1.3.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@google/genai": "^3.9.0",
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
-    "monaco-editor": "^0.58.0",
     "node-pty": "^1.1.0",
     "typescript": "^7.0.2"
   },
@@ -32,5 +44,34 @@
     "esbuild@0.28.2": true,
     "node-pty@1.1.0": true,
     "protobufjs@7.6.6": true
+  },
+  "build": {
+    "appId": "io.github.k3n0su.kingolo",
+    "productName": "Kingolo IDE",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/node-pty/**",
+      "node_modules/@typescript/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "Kingolo-IDE-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Kingolo-IDE-Portable-${version}.${ext}"
+    }
   }
 }

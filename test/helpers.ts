@@ -13,7 +13,7 @@ import type { IsolationMode, Pricing } from '../src/shared/types';
 
 const created: string[] = [];
 
-export function tempDir(prefix = 'clickscript-test-'): string {
+export function tempDir(prefix = 'kingolo-test-'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   created.push(dir);
   return dir;
@@ -104,7 +104,7 @@ export function harness(
 export const statusOf = (run: { tasks: Array<{ id: string; status: string }> }) =>
   Object.fromEntries(run.tasks.map((t) => [t.id, t.status]));
 
-export async function initRepo(files: Record<string, string>, dir = tempDir('clickscript-git-')): Promise<string> {
+export async function initRepo(files: Record<string, string>, dir = tempDir('kingolo-git-')): Promise<string> {
   fs.mkdirSync(dir, { recursive: true });
   await git.git(dir, ['init', '-q', '-b', 'main']);
   await git.git(dir, ['config', 'user.name', 'Test']);
