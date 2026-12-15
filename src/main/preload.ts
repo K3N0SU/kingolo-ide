@@ -18,6 +18,43 @@ const api: KingoloApi = {
     readDir: (dir) => ipcRenderer.invoke('fs:readDir', dir),
     readFile: (file) => ipcRenderer.invoke('fs:readFile', file),
     writeFile: (file, content) => ipcRenderer.invoke('fs:writeFile', file, content),
+    applyEdits: (edits) => ipcRenderer.invoke('fs:applyEdits', edits),
+  },
+  history: {
+    list: (file) => ipcRenderer.invoke('history:list', file),
+    read: (file, id) => ipcRenderer.invoke('history:read', file, id),
+  },
+  chat: {
+    send: (id, text, mode, mentions) => ipcRenderer.invoke('chat:send', id, text, mode, mentions),
+    stop: (id) => ipcRenderer.invoke('chat:stop', id),
+    reset: (id) => ipcRenderer.invoke('chat:reset', id),
+    proposal: (id) => ipcRenderer.invoke('chat:proposal', id),
+    apply: (id, hunks) => ipcRenderer.invoke('chat:apply', id, hunks),
+    discard: (id) => ipcRenderer.invoke('chat:discard', id),
+    onEvent: (cb) => on('chat:event', cb),
+  },
+  symbols: (query) => ipcRenderer.invoke('symbols:search', query),
+  ai: {
+    complete: (reqId, req) => ipcRenderer.invoke('ai:complete', reqId, req),
+    cancel: (reqId) => ipcRenderer.send('ai:cancel', reqId),
+    inlineEdit: (req) => ipcRenderer.invoke('ai:inlineEdit', req),
+  },
+  deobf: {
+    run: (code, passes) => ipcRenderer.invoke('deobf:run', code, passes),
+    rename: (code) => ipcRenderer.invoke('deobf:rename', code),
+    sourceMap: (file, code) => ipcRenderer.invoke('deobf:sourceMap', file, code),
+  },
+  tests: {
+    discover: () => ipcRenderer.invoke('tests:discover'),
+    run: (runId, framework, root, scope) => ipcRenderer.invoke('tests:run', runId, framework, root, scope),
+    cancel: (runId) => ipcRenderer.send('tests:cancel', runId),
+    onOutput: (cb) => on('tests:output', cb),
+  },
+  dev: {
+    detect: () => ipcRenderer.invoke('dev:detect'),
+    open: (root, cols, rows) => ipcRenderer.invoke('dev:open', root, cols, rows),
+    ssh: (host, cols, rows) => ipcRenderer.invoke('term:ssh', host, cols, rows),
+    onLog: (cb) => on('dev:log', cb),
   },
   search: (query, opts) => ipcRenderer.invoke('search', query, opts),
   terminal: {
@@ -31,8 +68,8 @@ const api: KingoloApi = {
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     update: (patch) => ipcRenderer.invoke('settings:update', patch),
-    setApiKey: (key) => ipcRenderer.invoke('settings:setKey', key),
-    clearApiKey: () => ipcRenderer.invoke('settings:clearKey'),
+    setApiKey: (key, provider) => ipcRenderer.invoke('settings:setKey', key, provider),
+    clearApiKey: (provider) => ipcRenderer.invoke('settings:clearKey', provider),
   },
   orchestrator: {
     start: (request) => ipcRenderer.invoke('orch:start', request),
@@ -69,6 +106,9 @@ const api: KingoloApi = {
     hover: (file, line, ch) => ipcRenderer.invoke('lsp:hover', file, line, ch),
     completion: (file, line, ch) => ipcRenderer.invoke('lsp:completion', file, line, ch),
     definition: (file, line, ch) => ipcRenderer.invoke('lsp:definition', file, line, ch),
+    references: (file, line, ch) => ipcRenderer.invoke('lsp:references', file, line, ch),
+    rename: (file, line, ch, newName) => ipcRenderer.invoke('lsp:rename', file, line, ch, newName),
+    workspaceSymbols: (query) => ipcRenderer.invoke('lsp:workspaceSymbols', query),
     onDiagnostics: (cb) => on('lsp:diagnostics', cb),
   },
   approvals: {

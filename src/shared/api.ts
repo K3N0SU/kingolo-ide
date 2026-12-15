@@ -18,7 +18,46 @@ import type {
   RunSnapshot,
   SearchHit,
   Settings,
+  ChatEvent,
+  ChatMode,
+  Mention,
+  ProviderName,
+  SymbolHit,
+  TestFramework,
+  TestItem,
+  TestProject,
+  TestRunResult,
 } from './types';
+
+export interface Range0 {
+  start: { line: number; character: number };
+  end: { line: number; character: number };
+}
+
+export interface FileEdits {
+  file: string;
+  edits: Array<{ range: Range0; newText: string }>;
+}
+
+export interface DeobfRunResult {
+  code: string;
+  steps: Array<{ pass: string; changes: number }>;
+  warnings: string[];
+}
+
+export interface DevContainerInfo {
+  repo: string;
+  root: string;
+  name: string;
+  configFile: string | null;
+  image: string | null;
+  dockerFile: string | null;
+}
+
+export interface TerminalHandle {
+  id: number;
+  backend: 'pty' | 'pipe';
+}
 
 export interface WorkspaceFolderInfo {
   name: string;
@@ -36,6 +75,43 @@ export interface KingoloApi {
     readDir(dir: string): Promise<DirEntry[]>;
     readFile(file: string): Promise<string>;
     writeFile(file: string, content: string): Promise<void>;
+    applyEdits(edits: FileEdits[]): Promise<void>;
+  };
+  history: {
+    list(file: string): Promise<Array<{ id: string; time: number; size: number; label?: string }>>;
+    read(file: string, id: string): Promise<string>;
+  };
+  chat: {
+    send(id: string, text: string, mode: ChatMode, mentions: Mention[]): Promise<void>;
+    stop(id: string): Promise<boolean>;
+    reset(id: string): Promise<void>;
+    proposal(id: string): Promise<Proposal | null>;
+    apply(id: string, hunks: string[]): Promise<Proposal>;
+    discard(id: string): Promise<void>;
+    onEvent(cb: (e: ChatEvent) => void): () => void;
+  };
+  symbols(query: string): Promise<SymbolHit[]>;
+  ai: {
+    complete(reqId: number, req: { file: string; language: string; prefix: string; suffix: string }): Promise<string>;
+    cancel(reqId: number): void;
+    inlineEdit(req: { file: string; language: string; before: string; selection: string; after: string; instruction: string }): Promise<string>;
+  };
+  deobf: {
+    run(code: string, passes?: string[]): Promise<DeobfRunResult>;
+    rename(code: string): Promise<{ code: string; renames: Record<string, string>; applied: number; skipped: string[] }>;
+    sourceMap(file: string, code: string): Promise<{ sources: Array<{ file: string; content: string | null }>; sourceMapUrl: string | null }>;
+  };
+  tests: {
+    discover(): Promise<{ projects: TestProject[]; items: TestItem[] }>;
+    run(runId: string, framework: TestFramework, root: string, scope: { file?: string; test?: { fullName: string; name: string; segments?: string[] } }): Promise<TestRunResult>;
+    cancel(runId: string): void;
+    onOutput(cb: (runId: string, text: string) => void): () => void;
+  };
+  dev: {
+    detect(): Promise<DevContainerInfo[]>;
+    open(root: string, cols: number, rows: number): Promise<TerminalHandle & { container: string }>;
+    ssh(host: string, cols: number, rows: number): Promise<TerminalHandle>;
+    onLog(cb: (line: string) => void): () => void;
   };
   search(query: string, opts: { regex?: boolean; caseSensitive?: boolean }): Promise<SearchHit[]>;
   terminal: {
@@ -49,8 +125,8 @@ export interface KingoloApi {
   settings: {
     get(): Promise<PublicSettings>;
     update(patch: Partial<Settings>): Promise<PublicSettings>;
-    setApiKey(key: string): Promise<PublicSettings>;
-    clearApiKey(): Promise<PublicSettings>;
+    setApiKey(key: string, provider?: ProviderName): Promise<PublicSettings>;
+    clearApiKey(provider?: ProviderName): Promise<PublicSettings>;
   };
   orchestrator: {
     start(request: string): Promise<string>;
@@ -87,6 +163,9 @@ export interface KingoloApi {
     hover(file: string, line: number, character: number): Promise<string | null>;
     completion(file: string, line: number, character: number): Promise<Array<{ label: string; kind?: number; detail?: string; insertText?: string }>>;
     definition(file: string, line: number, character: number): Promise<Array<{ file: string; line: number; character: number }>>;
+    references(file: string, line: number, character: number): Promise<Array<{ file: string; range: Range0 }>>;
+    rename(file: string, line: number, character: number, newName: string): Promise<FileEdits[]>;
+    workspaceSymbols(query: string): Promise<Array<{ name: string; kind: number; file: string; line: number; container?: string }>>;
     onDiagnostics(cb: (file: string, diags: LspDiagnostic[]) => void): () => void;
   };
   approvals: {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { LspManager, typescriptServerSpec, type LspDiagnostic } from '../src/main/services/lsp';
+import { applyTextEdits, LspManager, typescriptServerSpec, type LspDiagnostic } from '../src/main/services/lsp';
 import { tempDir } from './helpers';
 
 const spec = typescriptServerSpec();
@@ -55,6 +55,30 @@ describe.skipIf(!spec)('TypeScript language server', () => {
 
     const items = await manager.completion(bPath, 0, 10);
     expect(items.map((i) => i.label)).toContain('add');
+  });
+
+  it('finds usages across files, renames a symbol everywhere, and lists workspace symbols', async () => {
+    await manager.open(aPath, 'typescript', aText);
+    await manager.open(bPath, 'typescript', bText);
+    const refs = await manager.references(aPath, 0, 17);
+    const files = [...new Set(refs.map((r) => path.basename(r.file)))].sort();
+    expect(files).toEqual(['a.ts', 'b.ts']);
+    expect(refs.length).toBeGreaterThanOrEqual(3);
+
+    const edits = await manager.rename(aPath, 0, 17, 'sum');
+    const byFile = new Map(edits.map((e) => [path.basename(e.file), e]));
+    expect([...byFile.keys()].sort()).toEqual(['a.ts', 'b.ts']);
+    expect(applyTextEdits(aText, byFile.get('a.ts')!.edits)).toContain('export function sum(a: number');
+    expect(applyTextEdits(bText, byFile.get('b.ts')!.edits)).toContain("import { sum } from './a';");
+
+    const syms = await manager.workspaceSymbols('add');
+    expect(syms.some((s) => s.name === 'add' && path.basename(s.file) === 'a.ts')).toBe(true);
+  });
+
+  it('applies text edits from the end so offsets stay valid', () => {
+    const text = 'let a = 1;\nlet b = a + a;\n';
+    const r = (l: number, c1: number, c2: number) => ({ start: { line: l, character: c1 }, end: { line: l, character: c2 } });
+    expect(applyTextEdits(text, [{ range: r(0, 4, 5), newText: 'x' }, { range: r(1, 8, 9), newText: 'x' }, { range: r(1, 12, 13), newText: 'x' }])).toBe('let x = 1;\nlet b = x + x;\n');
   });
 
   it('ignores languages without a configured server', async () => {

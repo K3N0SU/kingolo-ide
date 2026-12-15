@@ -36,12 +36,13 @@ export class TerminalManager {
     return loadPty() ? 'pty' : 'pipe';
   }
 
-  create(cwd: string, cols = 100, rows = 24): number {
+  create(cwd: string, cols = 100, rows = 24, profile?: { command: string; args: string[] }): number {
     const id = this.nextId++;
-    const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || 'bash';
+    const shell = profile?.command ?? (process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || 'bash');
+    const shellArgs = profile ? profile.args : process.platform === 'win32' ? ['-NoLogo'] : [];
     const mod = loadPty();
     if (mod) {
-      const p = mod.spawn(shell, process.platform === 'win32' ? ['-NoLogo'] : [], {
+      const p = mod.spawn(shell, shellArgs, {
         name: 'xterm-256color',
         cols,
         rows,
@@ -55,7 +56,7 @@ export class TerminalManager {
       });
       this.sessions.set(id, { write: (d) => p.write(d), resize: (c, r) => p.resize(c, r), kill: () => p.kill() });
     } else {
-      const child: ChildProcessWithoutNullStreams = spawn(shell, [], { cwd: cwd || os.homedir(), env: process.env });
+      const child: ChildProcessWithoutNullStreams = spawn(shell, profile ? shellArgs : [], { cwd: cwd || os.homedir(), env: process.env });
       child.stdout.on('data', (b: Buffer) => this.events.onData(id, b.toString()));
       child.stderr.on('data', (b: Buffer) => this.events.onData(id, b.toString()));
       child.on('exit', (code) => {

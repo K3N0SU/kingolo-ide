@@ -143,6 +143,26 @@ export interface LspDiagnostic {
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
 }
 
+export interface LspLocation {
+  file: string;
+  range: LspDiagnostic['range'];
+}
+
+export interface LspFileEdit {
+  file: string;
+  edits: Array<{ range: LspDiagnostic['range']; newText: string }>;
+}
+
+export function applyTextEdits(text: string, edits: LspFileEdit['edits']): string {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const offset = (p: { line: number; character: number }) => Math.min(text.length, (starts[p.line] ?? text.length) + p.character);
+  const sorted = [...edits].sort((a, b) => offset(b.range.start) - offset(a.range.start));
+  let out = text;
+  for (const e of sorted) out = out.slice(0, offset(e.range.start)) + e.newText + out.slice(offset(e.range.end));
+  return out;
+}
+
 export interface ServerSpec {
   id: string;
   command: string;
@@ -276,6 +296,42 @@ export class LspManager extends EventEmitter {
       const range = l.targetSelectionRange ?? l.range!;
       return { file: fromUri((l.targetUri ?? l.uri)!), line: range.start.line, character: range.start.character };
     });
+  }
+
+  async references(file: string, line: number, character: number): Promise<LspLocation[]> {
+    const c = await this.forDoc(file);
+    if (!c) return [];
+    const r = (await c.request('textDocument/references', { textDocument: { uri: toUri(file) }, position: { line, character }, context: { includeDeclaration: true } })) as
+      | Array<{ uri: string; range: LspDiagnostic['range'] }>
+      | null;
+    return (r ?? []).map((l) => ({ file: fromUri(l.uri), range: l.range }));
+  }
+
+  async rename(file: string, line: number, character: number, newName: string): Promise<LspFileEdit[]> {
+    const c = await this.forDoc(file);
+    if (!c) return [];
+    const r = (await c.request('textDocument/rename', { textDocument: { uri: toUri(file) }, position: { line, character }, newName })) as {
+      changes?: Record<string, Array<{ range: LspDiagnostic['range']; newText: string }>>;
+      documentChanges?: Array<{ textDocument?: { uri: string }; edits?: Array<{ range: LspDiagnostic['range']; newText: string }> }>;
+    } | null;
+    if (!r) return [];
+    const out: LspFileEdit[] = [];
+    for (const [uri, edits] of Object.entries(r.changes ?? {})) out.push({ file: fromUri(uri), edits });
+    for (const dc of r.documentChanges ?? []) if (dc.textDocument && dc.edits) out.push({ file: fromUri(dc.textDocument.uri), edits: dc.edits });
+    return out;
+  }
+
+  async workspaceSymbols(query: string): Promise<Array<{ name: string; kind: number; file: string; line: number; container?: string }>> {
+    const out: Array<{ name: string; kind: number; file: string; line: number; container?: string }> = [];
+    for (const c of this.clients.values()) {
+      try {
+        const client = await c;
+        const r = (await client.request('workspace/symbol', { query })) as Array<{ name: string; kind: number; containerName?: string; location: { uri: string; range?: LspDiagnostic['range'] } }> | null;
+        for (const s of r ?? []) out.push({ name: s.name, kind: s.kind, container: s.containerName, file: fromUri(s.location.uri), line: s.location.range?.start.line ?? 0 });
+      } catch {
+      }
+    }
+    return out;
   }
 
   private schedulePull(key: string): void {
