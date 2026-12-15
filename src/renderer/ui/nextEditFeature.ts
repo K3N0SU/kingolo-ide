@@ -1,4 +1,5 @@
 import * as monaco from 'monaco-editor';
+import { fitColumn } from './inlineReview';
 import { composeChanges, predictNextEdits, type PredictedEdit, type TextChange } from '../../shared/nextEdit';
 import { toBaseCoords } from './nextEditCoords';
 
@@ -19,7 +20,7 @@ export function installNextEdit(editor: monaco.editor.IStandaloneCodeEditor, ena
   const widget: monaco.editor.IContentWidget = {
     getId: () => 'kingolo.nextEditHint',
     getDomNode: () => hint,
-    getPosition: () => (hintPos ? { position: hintPos, preference: [monaco.editor.ContentWidgetPositionPreference.ABOVE, monaco.editor.ContentWidgetPositionPreference.BELOW] } : null),
+    getPosition: () => (hintPos ? { position: { lineNumber: hintPos.lineNumber, column: fitColumn(editor, hintPos.lineNumber, 10 + Math.min(60, current?.newText.length ?? 0)) }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] } : null),
   };
   editor.addContentWidget(widget);
 
@@ -61,7 +62,7 @@ export function installNextEdit(editor: monaco.editor.IStandaloneCodeEditor, ena
       },
       ...others,
     ]);
-    hintPos = start;
+    hintPos = end;
     editor.layoutContentWidget(widget);
     ctx.set(true);
   };

@@ -171,3 +171,6 @@
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+.test-tree .tree-row > .grow {
+  display: none;
+}

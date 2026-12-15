@@ -11,6 +11,16 @@ export interface ReviewFile {
 
 export type HunkDecision = 'keep' | 'reject';
 
+export function fitColumn(editor: monaco.editor.ICodeEditor, line: number, reserveChars: number): number {
+  const model = editor.getModel();
+  if (!model) return 1;
+  const charW = editor.getOption(monaco.editor.EditorOption.fontInfo).typicalHalfwidthCharacterWidth || 8;
+  const firstVisible = Math.floor(editor.getScrollLeft() / charW) + 1;
+  const visibleCols = Math.floor(editor.getLayoutInfo().contentWidth / charW);
+  const lastFit = firstVisible + Math.max(1, visibleCols - reserveChars);
+  return Math.max(1, Math.min(model.getLineMaxColumn(line), lastFit));
+}
+
 export class InlineReview {
   private zones: string[] = [];
   private widgets: monaco.editor.IContentWidget[] = [];
@@ -21,6 +31,13 @@ export class InlineReview {
 
   constructor(private readonly editor: monaco.editor.IStandaloneCodeEditor) {
     this.decos = editor.createDecorationsCollection();
+    const relayout = () => {
+      for (const w of this.widgets) editor.layoutContentWidget(w);
+    };
+    editor.onDidLayoutChange(relayout);
+    editor.onDidScrollChange((e) => {
+      if (e.scrollLeftChanged) relayout();
+    });
   }
 
   get anchors(): number[] {
@@ -67,9 +84,9 @@ export class InlineReview {
       const widget: monaco.editor.IContentWidget = {
         getId: () => `kingolo.ir.${hk.id}`,
         getDomNode: () => bar,
-        getPosition: () => ({ position: { lineNumber: line, column: model.getLineMaxColumn(line) }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }),
-        allowEditorOverflow: true,
-      } as monaco.editor.IContentWidget & { allowEditorOverflow: boolean };
+        getPosition: () => ({ position: { lineNumber: line, column: fitColumn(this.editor, line, decision ? 16 : 26) }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }),
+        allowEditorOverflow: false,
+      };
       this.widgets.push(widget);
       this.editor.addContentWidget(widget);
     }

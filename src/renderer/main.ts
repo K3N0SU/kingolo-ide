@@ -330,13 +330,23 @@ chat.onEdits = (p, sessionId) => {
   if (reviews.has(key)) openChatReview(p, sessionId, false);
 };
 
+function resolveProposalPath(repoRoot: string, file: string): string {
+  if (/^[a-zA-Z]:[\\/]|^\//.test(file)) return file;
+  const parts = file.split(/[\\/]/);
+  const sep = (r: string) => (r.includes('/') && !r.includes('\\') ? '/' : '\\');
+  if (repoRoot) return `${repoRoot}${sep(repoRoot)}${parts.join(sep(repoRoot))}`;
+  const byName = folders.find((f) => f.name.toLowerCase() === parts[0].toLowerCase());
+  if (byName) return `${byName.root}${sep(byName.root)}${parts.slice(1).join(sep(byName.root))}`;
+  const only = folders.length === 1 ? folders[0].root : '';
+  return only ? `${only}${sep(only)}${parts.join(sep(only))}` : file;
+}
+
 function renderInlineReview(): void {
   if (!reviewState) return;
   const p = reviewState.proposal;
   const files = new Map<string, ReviewFile>();
   const onDisk = chat.runMode === 'agent';
-  const rootOf = folders.find((f) => f.root.toLowerCase() === p.repoRoot.toLowerCase())?.root ?? p.repoRoot;
-  for (const f of p.files) files.set(/^[a-zA-Z]:[\\/]|^\//.test(f.path) ? f.path : `${rootOf}\\${f.path.replace(/\//g, '\\')}`, { hunks: f.hunks, onDisk });
+  for (const f of p.files) files.set(resolveProposalPath(p.repoRoot, f.path), { hunks: f.hunks, onDisk });
   editor.setReview(files, reviewState.decisions);
 }
 
@@ -1019,6 +1029,7 @@ async function boot(): Promise<void> {
     callHierarchy,
     outline: () => showView('outline'),
     writeTests: writeTestsFor,
+    pendingReview: () => (reviewState ? { session: reviewState.sessionId, root: reviewState.proposal.repoRoot, files: reviewState.proposal.files.map((f) => f.path), decided: reviewState.decisions.size, anchors: editor.reviewAnchors, keys: editor.reviewKeys, active: editor.activePath } : null),
   };
 }
 

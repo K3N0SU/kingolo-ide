@@ -680,6 +680,14 @@ export class EditorArea {
     }
   }
 
+  get reviewAnchors(): number[] {
+    return this.review.anchors;
+  }
+
+  get reviewKeys(): string[] {
+    return [...this.reviewFiles.keys()];
+  }
+
   get openFiles(): string[] {
     return this.tabs.filter((t): t is FileTab => t.kind === 'file').map((t) => t.path);
   }

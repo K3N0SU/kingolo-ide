@@ -216,9 +216,13 @@ export class TestExplorer {
     try {
       res = await api().tests.run(runId, p.framework, p.root, scope);
       if (res.coverage?.length) this.onCoverage(res.coverage);
+      const known = this.itemsOf(p);
+      const orphanFailures = res.results.filter((r) => r.status === 'failed' && !known.some((i) => findResult(i, [r])));
       for (const t of targets) {
         const r = findResult(t, res.results);
+        const orphan = orphanFailures.find((f) => !f.file || norm(f.file) === norm(t.file)) ?? (orphanFailures.length && !res.results.some((x) => x.status === 'passed') ? orphanFailures[0] : undefined);
         if (r) this.state.set(t.id, { status: r.status, message: r.message, durationMs: r.durationMs });
+        else if (orphan && !res.cancelled) this.state.set(t.id, { status: 'failed', message: `The test file failed before this test ran.\n${orphan.message ?? res.output.slice(-3000)}` });
         else this.state.set(t.id, { status: res.cancelled ? undefined : res.results.length || res.exitCode === 0 ? 'skipped' : 'failed', message: res.results.length ? undefined : res.output.slice(-4000) });
       }
       const failed = res.results.filter((r) => r.status === 'failed').length;
