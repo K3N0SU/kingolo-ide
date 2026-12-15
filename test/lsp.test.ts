@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { applyTextEdits, LspManager, typescriptServerSpec, type LspDiagnostic } from '../src/main/services/lsp';
+import { applyTextEdits, findOnPath, LspManager, pythonServerSpec, typescriptServerSpec, type LspDiagnostic } from '../src/main/services/lsp';
 import { tempDir } from './helpers';
 
 const spec = typescriptServerSpec();
@@ -83,5 +83,91 @@ describe.skipIf(!spec)('TypeScript language server', () => {
 
   it('ignores languages without a configured server', async () => {
     expect(await manager.open(path.join(dir, 'x.py'), 'python', 'print(1)')).toBe(false);
+  });
+});
+
+const dir2 = tempDir('kingolo-lsp2-');
+fs.writeFileSync(path.join(dir2, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, target: 'es2022', module: 'esnext' } }));
+const a2Path = path.join(dir2, 'a.ts');
+fs.writeFileSync(a2Path, aText);
+const b2Path = path.join(dir2, 'b.ts');
+fs.writeFileSync(b2Path, bText);
+const manager2 = new LspManager(() => (spec ? [spec] : []), () => [dir2]);
+afterAll(() => manager2.stopAll());
+const cPath = path.join(dir2, 'c.ts');
+const cText = "import { add } from './a';\nexport function twice(x: number) {\n  return add(x, x);\n}\nexport function four() {\n  return twice(2);\n}\nexport const unused = (n: number) => n;\nconst list = [1, 2, 3];\nexport const mapped = list.map((v) => v * 2);\n";
+fs.writeFileSync(cPath, cText);
+
+function waitFor2(file: string, predicate: (d: LspDiagnostic[]) => boolean, ms = 20_000): Promise<LspDiagnostic[]> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no diagnostics')), ms);
+    const on = (f: string, diags: LspDiagnostic[]) => {
+      if (path.resolve(f).toLowerCase() === path.resolve(file).toLowerCase() && predicate(diags)) {
+        clearTimeout(timer);
+        manager2.off('diagnostics', on);
+        resolve(diags);
+      }
+    };
+    manager2.on('diagnostics', on);
+  });
+}
+
+describe.skipIf(!spec)('TypeScript language server, refactoring features', () => {
+  it('builds incoming and outgoing call hierarchies', async () => {
+    await manager2.open(cPath, 'typescript', cText);
+    const incoming = await manager2.callHierarchy(cPath, 1, 17, 'incoming');
+    expect(incoming.root?.name).toBe('twice');
+    expect(incoming.calls.map((c) => c.item.name)).toEqual(['four']);
+    const outgoing = await manager2.callHierarchy(cPath, 1, 17, 'outgoing');
+    expect(outgoing.calls.map((c) => c.item.name)).toEqual(['add']);
+    expect(path.resolve(outgoing.calls[0].item.file).toLowerCase()).toBe(path.resolve(a2Path).toLowerCase());
+    const deeper = await manager2.callsFor(incoming.calls[0].item, 'outgoing');
+    expect(deeper.map((c) => c.item.name)).toEqual(['twice']);
+  });
+
+  it('offers quick fixes for a diagnostic and their edits apply cleanly', async () => {
+    const broken = 'export const three = add(1, 2);\n';
+    const dPath = path.join(dir2, 'd.ts');
+    fs.writeFileSync(dPath, broken);
+    const diagsP = waitFor2(dPath, (d) => d.some((x) => /Cannot find name 'add'/.test(x.message)));
+    await manager2.open(dPath, 'typescript', broken);
+    const diags = await diagsP;
+    const target = diags.find((x) => /Cannot find name 'add'/.test(x.message))!;
+    const actions = await manager2.codeActions(dPath, target.range, [target]);
+    const fix = actions.find((a) => /import/i.test(a.title) && /a/.test(a.title));
+    expect(fix, JSON.stringify(actions.map((a) => a.title))).toBeTruthy();
+    let edits = fix!.edits;
+    if (!edits.length) edits = await manager2.resolveCodeAction(dPath, fix!.raw);
+    const mine = edits.find((e) => path.resolve(e.file).toLowerCase() === path.resolve(dPath).toLowerCase())!;
+    expect(applyTextEdits(broken, mine.edits)).toMatch(/import \{ add \} from ".\/a"|import \{ add \} from '.\/a'/);
+  });
+
+  it('answers signature help, document symbols and formatting', async () => {
+    await manager2.open(b2Path, 'typescript', bText);
+    const sig = await manager2.signatureHelp(b2Path, 1, 27);
+    expect(sig?.signatures[0].label).toContain('add(a: number, b: number)');
+    const syms = await manager2.documentSymbols(cPath);
+    expect(syms.map((s) => s.name)).toEqual(expect.arrayContaining(['twice', 'four', 'unused', 'mapped']));
+    const ugly = 'export   const  x={a:1,b:2}\n';
+    const ePath = path.join(dir2, 'e.ts');
+    fs.writeFileSync(ePath, ugly);
+    await manager2.open(ePath, 'typescript', ugly);
+    const fmt = await manager2.format(ePath);
+    expect(applyTextEdits(ugly, fmt)).toBe('export const x = { a: 1, b: 2 }\n');
+  });
+});
+
+describe('language server discovery', () => {
+  it('finds executables on PATH with Windows extensions', () => {
+    const seen = new Set([path.join('/opt/bin', process.platform === 'win32' ? 'pylsp.EXE' : 'pylsp').toLowerCase()]);
+    const hit = findOnPath(['pyright-langserver', 'pylsp'], { PATH: ['/usr/bin', '/opt/bin'].join(path.delimiter), PATHEXT: '.EXE;.CMD' }, (p) => seen.has(p.toLowerCase()));
+    expect(hit?.toLowerCase()).toBe([...seen][0]);
+  });
+
+  it('prefers pyright, then pylsp, and honours an explicit command', () => {
+    expect(pythonServerSpec('', (n) => (n.includes('pyright-langserver') ? 'C:/x/pyright-langserver.cmd' : null))).toMatchObject({ command: 'C:/x/pyright-langserver.cmd', args: ['--stdio'], languages: ['python'] });
+    expect(pythonServerSpec('', (n) => (n.includes('pylsp') ? '/usr/bin/pylsp' : null))).toMatchObject({ command: '/usr/bin/pylsp', args: [] });
+    expect(pythonServerSpec('', () => null)).toBeNull();
+    expect(pythonServerSpec('pylsp -v', () => null)).toMatchObject({ command: 'pylsp', args: ['-v'] });
   });
 });
