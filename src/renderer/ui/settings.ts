@@ -146,8 +146,14 @@ export class SettingsPage {
     }
     const el = this.sectionEls.get(id);
     if (!el) return;
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    this.setActiveNav(id);
+    const jump = () => {
+      const scroller = el.closest<HTMLElement>('.set-scroll');
+      if (!scroller) return;
+      scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4;
+      this.setActiveNav(id);
+    };
+    jump();
+    requestAnimationFrame(jump);
     el.classList.remove('set-flash');
     void el.offsetWidth;
     el.classList.add('set-flash');

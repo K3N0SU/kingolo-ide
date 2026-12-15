@@ -124,8 +124,14 @@ export class MockAssistProvider implements ModelProvider {
         let next = content;
         for (const [re, rep] of TODO_FIXES) next = next.replace(re, rep);
         if (next === content) next = content.replace(line + '\n', '');
-        const removed = content.split('\n').filter((l) => !next.includes(l));
-        const added = next.split('\n').filter((l) => !content.includes(l));
+        const a = content.split('\n');
+        const b = next.split('\n');
+        let head = 0;
+        while (head < a.length && head < b.length && a[head] === b[head]) head++;
+        let tail = 0;
+        while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+        const removed = a.slice(head, a.length - tail);
+        const added = b.slice(head, b.length - tail);
         return this.turn(`Replacing the TODO in ${state.file}.`, {
           name: 'edit_file',
           args: { repo: state.repo, path: state.file, old_text: removed.join('\n'), new_text: added.join('\n') },

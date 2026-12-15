@@ -789,6 +789,14 @@ export class EditorArea {
         ),
       );
     }
+    requestAnimationFrame(() => {
+      const el = this.tabsEl.querySelector<HTMLElement>('.tab.active');
+      if (!el) return;
+      const bar = this.tabsEl;
+      const left = el.offsetLeft - bar.offsetLeft;
+      if (left < bar.scrollLeft) bar.scrollLeft = left;
+      else if (left + el.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = left + el.offsetWidth - bar.clientWidth;
+    });
   }
 }
 

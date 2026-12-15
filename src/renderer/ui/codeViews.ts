@@ -181,7 +181,7 @@ export class CallHierarchyView {
         this.body.append(h('div', { class: 'cv-state' }, 'No function or method at the cursor, or no language server for this file.'));
         return;
       }
-      this.title.textContent = `${this.direction === 'incoming' ? 'Callers of' : 'Calls made by'} ${res.root.name}`;
+      this.title.textContent = `${this.direction === 'incoming' ? 'Callers of' : 'Calls made by'} ${/[\\/]/.test(res.root.name) ? basename(res.root.name) : res.root.name}`;
       const rootRow = this.row(res.root, 0, null);
       this.body.append(rootRow.el);
       rootRow.fill(res.calls);
@@ -232,7 +232,7 @@ export class CallHierarchyView {
       { class: 'cv-row', style: { paddingLeft: `${8 + depth * 16}px` }, title: `${this.rel(item.file)}:${item.selectionRange.start.line + 1}`, onclick: () => this.onOpen(item.file, item.selectionRange.start.line + 1), ondblclick: () => void toggle() },
       twist,
       kindBadge(item.kind),
-      h('span', { class: 'cv-name' }, item.name),
+      h('span', { class: 'cv-name' }, /[\\/]/.test(item.name) ? `${basename(item.name)} (top level)` : item.name),
       h('span', { class: 'cv-detail' }, `${basename(item.file)}:${item.selectionRange.start.line + 1}`),
       count === null ? null : h('span', { class: 'count' }, String(count)),
     );

@@ -27,7 +27,7 @@ const repos = ['web-app', 'api-service'].map((name) => {
 fs.mkdirSync(userData, { recursive: true });
 fs.writeFileSync(
   path.join(userData, 'settings.json'),
-  JSON.stringify({ provider: 'mock', concurrency: 3, workspaceFolders: repos, alwaysAllowShell: repos, isolation: 'worktree' }, null, 2),
+  JSON.stringify({ provider: 'mock', concurrency: 3, workspaceFolders: repos, alwaysAllowShell: repos, isolation: 'worktree', showWelcome: false }, null, 2),
 );
 fs.mkdirSync(docs, { recursive: true });
 
@@ -208,8 +208,31 @@ fs.writeFileSync(
   path.join(vendor, 'widget.min.js'),
   Obfuscator.obfuscate(clean, { seed: 7, compact: true, stringArray: true, stringArrayThreshold: 1, stringArrayEncoding: ['base64'], stringArrayRotate: true, stringArrayShuffle: true, splitStrings: true, splitStringsChunkLength: 6, deadCodeInjection: true, deadCodeInjectionThreshold: 0.5, transformObjectKeys: true }).getObfuscatedCode(),
 );
+const calc = path.join(root, '.shots', 'calc');
+fs.mkdirSync(path.join(calc, 'src'), { recursive: true });
+fs.mkdirSync(path.join(calc, 'test'), { recursive: true });
+fs.writeFileSync(path.join(calc, 'package.json'), JSON.stringify({ name: 'calc', private: true, type: 'module', scripts: { test: 'node --test' } }, null, 2) + '\n');
+fs.writeFileSync(
+  path.join(calc, 'src', 'calc.js'),
+  ['export function add(a, b) {', '  return a + b;', '}', '', 'export function divide(a, b) {', '  if (b === 0) {', "    throw new Error('divide by zero');", '  }', '  return a / b;', '}', '', 'export function clamp(v, lo, hi) {', '  if (v < lo) return lo;', '  if (v > hi) return hi;', '  return v;', '}', ''].join('\n'),
+);
+fs.writeFileSync(
+  path.join(calc, 'src', 'total.js'),
+  ["import { add } from './calc.js';", '', 'const prices = [12, 7, 30];', 'let total = 0;', 'for (const p of prices) {', '  total = add(total, p);', '}', "console.log('total', total);", ''].join('\n'),
+);
+fs.writeFileSync(
+  path.join(calc, 'test', 'calc.test.js'),
+  ["import { test } from 'node:test';", "import assert from 'node:assert/strict';", "import { add, divide } from '../src/calc.js';", '', "test('adds numbers', () => {", '  assert.equal(add(2, 3), 5);', '});', '', "test('divides numbers', () => {", '  assert.equal(divide(6, 3), 2);', '});', ''].join('\n'),
+);
+if (!fs.existsSync(path.join(calc, '.git'))) {
+  git(calc, 'init', '-q', '-b', 'main');
+  git(calc, 'config', 'user.name', 'Demo');
+  git(calc, 'config', 'user.email', 'demo@example.com');
+  git(calc, 'add', '-A');
+  git(calc, 'commit', '-q', '-m', 'Initial import');
+}
 const saved = JSON.parse(fs.readFileSync(path.join(userData, 'settings.json'), 'utf8'));
-saved.workspaceFolders = [...repos, utils];
+saved.workspaceFolders = [...repos, utils, calc];
 fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify(saved, null, 2));
 
 ({ app, page } = await launch());
@@ -221,6 +244,12 @@ try {
   await page.evaluate((f) => window.kingolo.chat('Fix the TODO in web-app and keep the existing behaviour for everything else.', 'ask', [f]), formatJs);
   await page.waitForSelector('.chat-edits-actions', { timeout: 30_000 });
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.chat-working')).display === 'none', null, { timeout: 30_000 });
+  await page.evaluate((f) => window.kingolo.open(f, 6), path.join(repos[0], 'src', 'app.js'));
+  await page.waitForSelector('.ir-bar', { timeout: 10_000 });
+  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await shot(page, 'inline-review.png');
+  results.inlineReviewBars = await page.$$eval('.ir-bar', (b) => b.length);
   results.chatSteps = await page.$$eval('.chat-step .step-text', (s) => s.map((x) => x.textContent));
   results.chatAnswer = (await page.$$eval('.chat-msg.assistant', (m) => m.map((x) => x.textContent))).pop()?.slice(0, 240);
   results.chatDiskUntouched = git(repos[0], 'status', '--porcelain').trim() === before;
@@ -272,6 +301,56 @@ try {
   results.inlineEdit = await page.evaluate(() => document.querySelectorAll('.inline-edit-removed-line').length);
   await page.locator('.inline-edit-box .btn.ghost').dispatchEvent('click');
   results.inlineEditReverted = await page.evaluate(() => !document.querySelector('.inline-edit-box'));
+
+  await page.evaluate(() => window.kingolo.view('tests'));
+  await page.evaluate((f) => window.kingolo.open(f, 1), path.join(calc, 'src', 'calc.js'));
+  await page.evaluate(() => window.kingolo.runAllTests());
+  await page.waitForFunction(() => document.querySelectorAll('.cov-miss').length > 0, null, { timeout: 120_000 });
+  results.coverage = await page.evaluate(() => ({ hit: document.querySelectorAll('.cov-hit').length, miss: document.querySelectorAll('.cov-miss').length }));
+  await page.evaluate(() => window.kingolo.panel('tests'));
+  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await shot(page, 'coverage.png');
+
+  const totalJs = path.join(calc, 'src', 'total.js');
+  await page.evaluate((f) => window.kingolo.open(f, 6), totalJs);
+  await page.evaluate((f) => window.kingolo.toggleBreakpoint(f, 6), totalJs);
+  await page.evaluate((f) => window.kingolo.debugStart(f), totalJs);
+  await page.waitForFunction(() => /Paused/.test(document.querySelector('.statusbar')?.textContent ?? ''), null, { timeout: 30_000 });
+  await page.evaluate(() => window.kingolo.debugControl('continue'));
+  await page.waitForTimeout(700);
+  await page.evaluate(() => window.kingolo.panel('debug'));
+  await page.waitForTimeout(700);
+  results.debugger = (await page.textContent('.statusbar'))?.includes('Paused');
+  await shot(page, 'debugger.png');
+  await page.evaluate(() => window.kingolo.debugControl('stop'));
+  await page.waitForTimeout(800);
+
+  await page.evaluate(() => window.kingolo.view('outline'));
+  await page.evaluate((f) => window.kingolo.open(f, 1), path.join(calc, 'src', 'calc.js'));
+  await page.evaluate(() => window.kingolo.cursor(1, 18));
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.kingolo.callHierarchy());
+  await page.waitForSelector('.cv-calls .cv-row', { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  await shot(page, 'outline.png');
+
+  await page.evaluate(() => window.kingolo.theme('glass'));
+  await page.evaluate(() => window.kingolo.panel('terminal'));
+  await page.evaluate(() => window.kingolo.view('explorer'));
+  await page.waitForTimeout(900);
+  await shot(page, 'theme-glass.png');
+  await page.evaluate(() => window.kingolo.theme('daylight'));
+  await page.evaluate(() => window.kingolo.settings('appearance'));
+  await page.waitForTimeout(900);
+  await shot(page, 'settings.png');
+  await page.evaluate(() => window.kingolo.theme('midnight'));
+  await page.evaluate(() => window.kingolo.welcome());
+  await page.waitForTimeout(700);
+  await shot(page, 'welcome.png');
+  await page.evaluate(() => window.kingolo.shortcuts());
+  await page.waitForTimeout(500);
+  await shot(page, 'shortcuts.png');
 } catch (err) {
   results.error2 = String(err).slice(0, 600);
   process.exitCode = 1;
