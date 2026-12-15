@@ -1,95 +1,187 @@
 # Kingolo IDE
 
-Kingolo IDE is a desktop IDE (Electron, Monaco, xterm.js) with a built-in task orchestrator. You describe a job in plain language; a planner agent backed by Google Gemini splits it into tasks with dependencies, and worker agents run those tasks in parallel across the repos in your workspace: reading code, editing files, searching, and running shell commands such as builds and tests. Jobs run in the background with live status and logs, and can be cancelled, retried and resumed after a restart.
+Kingolo IDE is a desktop code editor built on Electron, Monaco and xterm.js. It opens several repositories side by side and adds four things on top of a normal editor: a chat panel that can read, plan, edit and test code, a background job runner that splits a request into tasks across repos, a test explorer with coverage and watch mode, and a workbench for reading obfuscated JavaScript, bundles, Java class files and binaries.
 
-![Kingolo IDE running a two-repo job](docs/screenshot.png)
+![Kingolo IDE with a two-repo job](docs/screenshot.png)
 
-The screenshot shows a job run with the scripted provider in worktree mode. Each repo got its TODO fixed, both repos were built, and the web app's contract test ran against the freshly built API service. The diffs are waiting for review on the right, and the job log for the test task is open at the bottom.
-
-| Hunk review | Source control | Command palette |
+| Chat with inline review | Agent run with checks | Debugger |
 | --- | --- | --- |
-| ![review](docs/review.png) | ![source control](docs/source-control.png) | ![palette](docs/palette.png) |
+| ![inline review](docs/inline-review.png) | ![agent](docs/agent.png) | ![debugger](docs/debugger.png) |
 
-## What it does
+| Tests and coverage | Deobfuscation | Outline and call hierarchy |
+| --- | --- | --- |
+| ![coverage](docs/coverage.png) | ![deobfuscate](docs/deobfuscate.png) | ![outline](docs/outline.png) |
 
-Editor
-- Multi-folder workspace, file tree, tabs, Monaco editing, Ctrl+S to save.
-- Integrated terminal on node-pty (PowerShell on Windows, your shell elsewhere), with a pipe-based fallback if node-pty fails to load.
-- Search across all workspace folders, Ctrl+P quick open, Ctrl+Shift+P command palette.
-- Language servers over stdio. TypeScript and JavaScript use the `tsc --lsp` binary that ships with TypeScript 7, giving diagnostics, hover, completion and go to definition in Monaco. A Java server (for example Eclipse JDT LS) can be configured by command in Settings.
-- Source control panel per repo: status, stage and unstage, commit, switch or create branches, and a side-by-side diff against HEAD.
+| Settings (Daylight theme) | Glass theme | Welcome page |
+| --- | --- | --- |
+| ![settings](docs/settings.png) | ![glass](docs/theme-glass.png) | ![welcome](docs/welcome.png) |
 
-Agents
-- A planner turns the request into a task graph (each task targets one repo and may depend on others) and checks it for unknown repos, missing dependencies and cycles before anything runs.
-- Workers run under a concurrency limit and call tools through Gemini function calling: `list_dir`, `read_file`, `write_file`, `search`, `find_symbol`, `repo_map`, `run_command`, `finish`, `fail`.
-- Cross-repo jobs: a task in one repo can depend on tasks in another, for example "build api-service, then run web-app's tests against its output".
-- Worktree mode: each run gets a detached git worktree per repo under one parent folder, so relative paths between sibling repos still work. Builds and tests run in the worktrees. When the run ends the changes become a proposal that you review hunk by hunk and apply, partially or fully, to the real checkout.
-- Context packing: a symbol index (TypeScript, JavaScript, Java, Kotlin, Python, Rust, Go) gives the planner a repo outline and gives each worker a short list of the symbols and lines that match its task, within a character budget.
-- Token and cost accounting per task and per run, from Gemini's usage metadata. Prices per model are editable in Settings.
-- The jobs panel shows status (queued, running, done, failed, cancelled, blocked), a dependency graph with live timers, per-task logs with streamed command output, cancel and retry per task, and cancel for the whole run.
-- Runs, logs and proposals are saved to disk as they change. If the app is closed or crashes during a run, the run comes back as interrupted and Resume continues it without redoing finished tasks.
+## Features
 
-Safety
-- Every shell command asks for approval in the UI (allow once, always for this repo, deny). File reads and writes inside the workspace or the run's worktrees are allowed; anything outside asks.
-- Dry run records what would be written or executed without doing it.
-- Every tool call and approval decision goes to an audit log (`audit.jsonl` in the app's data folder, also shown in the Audit tab).
-- The Gemini API key is encrypted with Electron `safeStorage` (DPAPI on Windows, Keychain on macOS, libsecret on Linux) and never written in plain text. If encryption is unavailable the app refuses to store the key.
+### Editor
 
-## How it works
+- Multi-folder workspace, file tree, tabs, split editor, Zen mode, quick open (Ctrl+P), command palette (Ctrl+Shift+P) with every command and its key.
+- Language servers over stdio. TypeScript and JavaScript use `tsc --lsp` from TypeScript 7. Python uses `pyright-langserver`, `basedpyright-langserver` or `pylsp` if one is on the PATH, or a command you set. Java uses a command you set, such as Eclipse JDT LS.
+- From the language server: diagnostics, hover, completion, go to definition, implementation and type definition, find usages, rename across files, quick fixes and organize imports (Ctrl+.), signature help, format document and format on save, inlay hints, document symbols and call hierarchy.
+- Outline view of the current file that follows the cursor, with a filter. Falls back to a simple parser when no language server is running.
+- Call hierarchy panel (Ctrl+Alt+H): callers and callees, expanded lazily.
+- Inline completions from the selected model, with a configurable delay.
+- Next edit suggestions: after you change something, the editor predicts the matching edits elsewhere in the file (for example the other uses of a name you just renamed by hand). The old text is struck through, the new text is shown beside it, Tab applies it and moves to the next one, Escape dismisses it. This runs locally and needs no model.
+- Ctrl+K edits the selection from a one-line instruction and shows the result as a diff you keep or revert.
+- Local history: a snapshot on every save, which you can compare with or restore.
+- Auto save, word wrap, minimap, whitespace, sticky scroll, bracket guides, font and size, all from Settings.
 
-- `src/main/orchestrator/scheduler.ts` is a generic DAG scheduler: validation, concurrency limit, abort signals, blocking of dependents on failure, automatic and manual retry, and restoring task state after a restart.
-- `src/main/orchestrator/orchestrator.ts` drives a run: planner, then scheduler over worker agents, plus usage accounting, persistence (`services/runStore.ts`), worktree setup and the proposal flow (`services/git.ts`).
-- `src/main/orchestrator/agents.ts` holds the planner and worker loops on top of a small `ModelProvider` interface. `providers/gemini.ts` uses `@google/genai` with function declarations and retries rate limits and server errors; `providers/mock.ts` is a deterministic scripted provider used by the tests and by the app when no key is set.
-- `src/main/orchestrator/tools.ts` and `permissions.ts` implement the tools and the approval gate; `audit.ts` writes the audit log.
-- `src/main/services/` also has the shell runner (process tree kill on cancel), search, settings, terminal, LSP client and symbol index.
-- The renderer (`src/renderer/`) is plain TypeScript and DOM, bundled by Vite. It talks to the main process only through the preload bridge in `src/main/preload.ts`.
+### Chat and agent
 
-The default model is `gemini-3.8-flash`, taken from Google's model list. The model field accepts any Gemini model id and suggests the stable and preview ids that list contained when this was written. The default price for that model ($0.75 input and $3.75 output per million tokens) is Google's published introductory rate, which runs until the end of 2026. Check the current numbers and edit them in Settings.
+- Three modes. Ask answers questions and proposes edits that are written only after you accept them. Plan reads the code and writes a step-by-step plan without changing anything; "Act on this plan" (Ctrl+Shift+Enter) hands it to agent mode. Agent edits files and runs commands until the job is done.
+- Plan mode is enforced by the tool layer: write, edit and command tools are not offered, and a call to one of them is refused.
+- @-mentions attach files, folders and symbols. The current file can be attached with Ctrl+Alt+P.
+- Proposed edits show up in the editor itself. Each change gets Keep and Reject buttons (Ctrl+Alt+Enter and Ctrl+Alt+Backspace at the cursor, Alt+F5 for the next change). When every change has a decision the kept ones are written. There is also a side-by-side review page and Keep all or Reject all.
+- Checkpoints: before an agent run changes files, the original contents are saved. The history button lists them and restores any of them.
+- After agent edits, the build and test commands of the touched repos run automatically, and failures go back to the agent for another round (number of rounds is a setting).
+- Project memory in `.kingolo/memory.md` per folder. The agent can add notes to it with a `remember` tool, and its contents are included in every prompt. Ctrl+Alt+E opens it.
+- Code search by meaning: chunks of every file are indexed and ranked with BM25, and with embeddings too if you enable them. The agent has a `semantic_search` tool and you can search the same index with Ctrl+Alt+Shift+S.
+- Delegated research: the agent can start up to several read-only helpers in parallel to look into separate questions and report back.
+- Web fetch: the agent can read a URL as plain text (off by default, private network addresses are blocked).
+- Terminal awareness: the agent can read the recent output of your terminal tabs.
+- MCP: stdio MCP servers listed in Settings are started, their tools are offered to the agent in agent mode, and their status and stderr are shown in Settings.
 
-## Build, run, test
+### Jobs
 
-Requires Node 22 or newer and git. Tested on Windows 11 with Node 24.
+- A planner turns a request into a task graph across repos and checks it for unknown repos, missing dependencies and cycles. Workers run under a concurrency limit with tools for reading, writing, searching and running commands.
+- Worktree mode runs each job in detached git worktrees and turns the result into a proposal you apply hunk by hunk.
+- Per-task logs with streamed command output, cancel and retry, token and cost accounting, and resume after a crash or restart.
+
+### Tests
+
+- Discovers Vitest, Jest, Mocha, node:test, pytest, cargo test, go test, Gradle and Maven projects and lists their tests in a tree.
+- Run all, a file, or one test from the tree or from the gutter. Results show in the tree, in the gutter and in the test output panel.
+- Coverage: Vitest (with a coverage provider installed), Jest, node:test, pytest-cov and go test write a coverage report that is drawn in the editor gutter: covered, missed and partly covered lines.
+- Watch mode (Ctrl+Alt+W): saving a file reruns the test files that import it.
+- Flaky check: rerun a failing test several times and label it flaky if the results differ.
+- "Fix with agent" on a failed test, and "Write tests for this file" (Ctrl+Alt+Y) which asks the agent to add tests and lists the uncovered lines if coverage is known.
+
+### Debugger
+
+- Node.js debugging over the inspector protocol: breakpoints with conditions (F9 in the gutter), continue, pause, step over, into and out (F5, F6, F10, F11, Shift+F11), stop (Shift+F5), pause on uncaught or all exceptions.
+- Variables by scope with lazy expansion, watch expressions, call stack, and a debug console that evaluates in the paused frame.
+
+### Reverse engineering
+
+- Deobfuscation workbench for JavaScript, with passes you can toggle: unpack `eval` and `Function` packers, normalize, decode string arrays (including rotated arrays, by running their decoder functions), fold constants, inline proxy functions, unflatten switch-based control flow, remove dead code, beautify. Names can be suggested by the model. The result opens side by side with the original.
+- Bundle splitter for webpack 4 and 5 and browserify: lists modules with their ids, sizes and dependencies, and opens each one.
+- Hex viewer for any file (Ctrl+Alt+X), with offsets, ASCII, go to offset and byte inspection. Binary files open in it automatically.
+- Java class viewer: constant pool, fields, methods and bytecode for `.class` files. If a decompiler jar such as CFR is in `tools/` or `KINGOLO_DECOMPILER` points to one, it also shows decompiled source.
+
+### Terminal and remote
+
+- Integrated terminal on node-pty with several tabs, and a pipe-based fallback.
+- Dev containers: a folder with `.devcontainer/devcontainer.json` or a Dockerfile can be opened as a terminal inside the container.
+- SSH terminals to hosts listed in Settings or typed in the new terminal picker.
+
+### Look and settings
+
+- Four themes: Midnight, Glass, Daylight and High contrast. They apply to the editor, terminal and the rest of the UI. UI scale is adjustable.
+- A settings page with a control for every option, grouped by section and searchable.
+- Welcome page with recent workspaces and common actions, and a searchable keyboard shortcut reference (Ctrl+Alt+K).
+
+### Safety
+
+- Shell commands ask for approval (once, always for this repo, or deny). File access outside the workspace asks too.
+- Dry run records writes and commands without performing them.
+- Every tool call and approval decision is written to an audit log, shown in the Audit tab.
+- API keys are encrypted with Electron `safeStorage`. If encryption is unavailable the key is not stored.
+
+## Model providers
+
+| Provider | What you need |
+| --- | --- |
+| Scripted (offline demo) | Nothing. Deterministic answers for trying the UI and for the tests. |
+| Google Gemini | An API key from Google AI Studio. Default model `gemini-3.8-flash`. |
+| Anthropic | An API key. Default model `claude-sonnet-5-5`. |
+| OpenAI-compatible | A base URL and, if the server needs one, a key. Works with OpenAI and with local servers that speak the same API. |
+| Ollama | A running Ollama server. Default model `qwen2.5-coder`. |
+
+Pick the provider and model in Settings. Each provider remembers its own model. Prices per model for the cost display are editable.
+
+## Setup
+
+Requires Node 22 or newer and git. Built and tested on Windows 11 with Node 24.
 
 ```
 npm install
-npm run build      # type check, renderer bundle, main/preload bundle into out/
+npm run build      # type check, renderer bundle, main and preload bundle into out/
 npm start          # launch the app
 npm test           # vitest
+npm run dist       # Windows installer and portable build in dist/
 ```
 
 npm 11 blocks dependency install scripts by default. If `npm install` reports that node-pty or esbuild scripts were skipped, run `npm approve-scripts node-pty esbuild protobufjs` and then `npm rebuild`. If Electron's binary is missing, run `node node_modules/electron/install.js`.
 
-Without an API key the app uses the scripted provider, which plans a fixed job over whatever repos are open: inspect each repo, build it with the detected command (`npm run build`, Gradle, Cargo or make), run tests that depend on every build, and write a report. If the request asks to fix TODOs it also adds an edit task per repo. Set `KINGOLO_DEMO=1` to open the two example repos in `examples/` on first start.
+`npm run dist` writes `dist/Kingolo-IDE-Setup-0.1.0.exe` (NSIS installer) and a portable exe.
 
-To use Gemini, open Settings, choose Google Gemini, paste a key from Google AI Studio and save.
+Without a key the app uses the scripted provider. Set `KINGOLO_DEMO=1` to open the two example repos in `examples/` on first start.
 
-`npm run screenshot` does not build; run `npm run build` first. It launches the built app with Playwright against git copies of the examples, runs a worktree job, asks the language server for a hover, applies part of a proposal, opens a diff and the palette, then kills the whole process tree in the middle of a second run, relaunches the app and resumes that run. It writes the images in `docs/` and prints what it observed.
+`npm run screenshot` (after `npm run build`) launches the built app with Playwright against git copies of the examples, runs a job, reviews and applies a proposal, kills and resumes a run, uses the chat in ask and agent mode, runs tests with coverage, debugs a script, and writes the images in `docs/`.
 
-### Tests
+## Keyboard shortcuts
 
-`npm test` runs 59 tests in 8 files:
+The full list, searchable, is under Ctrl+Alt+K in the app. The most used ones:
 
-- Scheduler: dependency order, the concurrency limit, cancelling queued and running tasks, failure blocking dependents, automatic and manual retry, plan validation.
-- Orchestrator with the scripted provider: planning, parallel workers, approvals, dry run, cancellation, retries.
-- Permissions and audit: path containment, approval rules, "always for this repo", audit file.
-- End to end with real shell commands: `npm run build` in copies of both example repos plus the cross-repo contract test; a worktree run that fixes TODOs, builds and tests in the worktrees, proposes diffs, and leaves the real checkouts untouched until the hunks are applied, after which the real repos build and pass their test; a failing command failing its task; cancel killing a long-running process.
-- Persistence: a run killed mid-way is restored as interrupted by a new orchestrator and resumed without re-running finished tasks.
-- Worktree proposals: partial hunk application, retry continuing in the same worktree.
-- Token and cost accounting, symbol index across languages, repo map and packed context.
-- Git service: status, staging, commit, branches, diff parsing and partial patches.
-- Language server: diagnostics, hover, definition and completion against the real `tsc --lsp`.
+| Action | Keys |
+| --- | --- |
+| Command palette | Ctrl+Shift+P |
+| Go to file | Ctrl+P |
+| Go to symbol in workspace | Ctrl+T |
+| Search the code by meaning | Ctrl+Alt+Shift+S |
+| Settings | Ctrl+, |
+| Chat | Ctrl+L |
+| Ask, Plan, Agent mode | Ctrl+Alt+1, Ctrl+Alt+2, Ctrl+Alt+3 |
+| Act on the plan | Ctrl+Shift+Enter |
+| Edit selection with an instruction | Ctrl+K |
+| Keep or reject the change at the cursor | Ctrl+Alt+Enter, Ctrl+Alt+Backspace |
+| Apply the next edit suggestion | Tab |
+| Quick fix | Ctrl+. |
+| Rename symbol | F2 |
+| Find usages | Shift+F12 |
+| Call hierarchy | Ctrl+Alt+H |
+| Outline | Ctrl+Alt+O |
+| Run all tests | Ctrl+Alt+T |
+| Test watch mode | Ctrl+Alt+W |
+| Coverage in the editor | Ctrl+Alt+C |
+| Write tests for this file | Ctrl+Alt+Y |
+| Start or continue debugging | F5 |
+| Toggle breakpoint | F9 |
+| Step over, into, out | F10, F11, Shift+F11 |
+| Deobfuscate the current file | Ctrl+Alt+D |
+| Hex viewer | Ctrl+Alt+X |
+| Terminal | Ctrl+\` |
+| New terminal (local, container, SSH) | Ctrl+Shift+\` |
+| Toggle bottom panel | Ctrl+J |
+| Zen mode | Ctrl+Alt+Z |
+
+## How it is organised
+
+- `src/main/` is the Electron main process. `orchestrator/` holds the job planner, scheduler, workers and model providers. `chat/` holds the chat service, code index, verification loop and web fetch. `services/` has the git, LSP, debugger, MCP, terminal, test runner, settings and search services. `deobf/` has the deobfuscation passes, bundle splitter and class file parser.
+- `src/renderer/` is plain TypeScript and DOM bundled by Vite. It talks to the main process only through the preload bridge in `src/main/preload.ts`, typed in `src/shared/api.ts`.
+- `src/shared/` has types and logic used by both sides, such as the next edit predictor and settings validation.
+
+## Tests
+
+`npm test` runs 304 tests in 31 files. They cover the scheduler, orchestrator and permissions; real builds and tests of the example repos in git worktrees; the chat service in all three modes, checkpoints, memory, delegation and the verify loop; model provider request and response mapping; the language server client against the real `tsc --lsp`; the Node debugger against real `node --inspect` processes; MCP against a real stdio server; test discovery, result and coverage parsing against real `node --test` runs; the deobfuscation passes against code from `javascript-obfuscator`; the class file parser; next edit prediction; keyboard shortcut parsing; and the settings, welcome and shortcut pages.
 
 ## Limitations
 
-- Live Gemini runs are not tested. No API key was available, so the Gemini provider has only been type checked; everything agent-related was exercised through the scripted provider, which goes through the same planner, worker, tool and permission code.
-- The Java language server path is not tested; no JDT LS install was available. Only the TypeScript server has been run.
-- Worktrees contain tracked files only. Untracked or ignored files, such as `node_modules`, are not copied, so a build that needs installed packages has to install them in the worktree first. Folders that are not git repos run in place even in worktree mode.
-- Search is a plain recursive file walk in Node. ripgrep was not available on the development machine.
-- The symbol index is regex based, not a parser. It finds top-level and member declarations in common styles and will miss some.
-- Cost numbers are only as good as the prices in Settings; the scripted provider estimates tokens as characters divided by four.
-- After a hard kill, a terminal shell started by the old instance can outlive it until it exits on its own.
-- One `npm run build` failed once with a crash inside Vite during this work and passed on every rerun; it did not reproduce.
-- Built and run on Windows only. The code has POSIX paths for process killing and shells, but they have not been run.
+- Live model providers are not tested against the real services, because no API keys were available. Their request and response mapping is unit tested and everything else was run with the scripted provider.
+- The debugger supports Node.js only, without source maps. Attaching to a running process can only disconnect, not stop it.
+- MCP servers are stdio only.
+- The Python language server was not installed on the development machine, so that path is untested. `tsc --lsp` returns no document highlights.
+- Embedding search was tested with a stubbed embeddings endpoint only.
+- The Java class viewer does not decode generics signatures or annotations, and the external decompiler path was not run.
+- The bundle splitter does not follow webpack chunks loaded at runtime. Packer unpacking handles top-level `eval` and `Function` calls only.
+- Dev containers and SSH terminals were not run end to end; they need Docker or an SSH host.
+- Worktrees contain tracked files only, so builds that need `node_modules` must install them in the worktree.
+- Built and run on Windows only.
 
 ## License
 
