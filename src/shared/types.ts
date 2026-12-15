@@ -133,7 +133,15 @@ export interface AuditEntry {
   note?: string;
 }
 
-export type ProviderName = 'mock' | 'gemini';
+export type ProviderName = 'mock' | 'gemini' | 'anthropic' | 'openai' | 'ollama';
+
+export const PROVIDERS: Array<{ id: ProviderName; label: string; needsKey: boolean }> = [
+  { id: 'mock', label: 'Scripted (offline demo)', needsKey: false },
+  { id: 'gemini', label: 'Google Gemini', needsKey: true },
+  { id: 'anthropic', label: 'Anthropic Claude', needsKey: true },
+  { id: 'openai', label: 'OpenAI-compatible endpoint', needsKey: false },
+  { id: 'ollama', label: 'Ollama (local)', needsKey: false },
+];
 
 export interface Settings {
   provider: ProviderName;
@@ -148,10 +156,17 @@ export interface Settings {
   pricing: Record<string, Pricing>;
   lspTypeScript: boolean;
   lspJavaCommand: string;
+  models: Partial<Record<ProviderName, string>>;
+  openaiBaseUrl: string;
+  ollamaBaseUrl: string;
+  inlineCompletions: boolean;
+  completionModel: string;
+  sshHosts: string[];
 }
 
 export interface PublicSettings extends Settings {
   hasApiKey: boolean;
+  keys: Record<ProviderName, boolean>;
   encryptionAvailable: boolean;
 }
 
@@ -168,6 +183,8 @@ export interface SearchHit {
   preview: string;
 }
 
+export const ANTHROPIC_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'] as const;
+
 export const GEMINI_MODELS = [
   'gemini-3.8-flash',
   'gemini-3.6-flash',
@@ -175,6 +192,22 @@ export const GEMINI_MODELS = [
   'gemini-3.1-pro-preview',
   'gemini-flash-latest',
 ] as const;
+
+export const MODEL_SUGGESTIONS: Record<ProviderName, readonly string[]> = {
+  mock: ['scripted'],
+  gemini: GEMINI_MODELS,
+  anthropic: ANTHROPIC_MODELS,
+  openai: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o-mini'],
+  ollama: ['qwen2.5-coder', 'qwen3-coder', 'llama3.1', 'codellama'],
+};
+
+export const DEFAULT_MODELS: Record<ProviderName, string> = {
+  mock: 'scripted',
+  gemini: 'gemini-3.8-flash',
+  anthropic: 'claude-sonnet-5-5',
+  openai: 'gpt-4.1-mini',
+  ollama: 'qwen2.5-coder',
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   provider: 'mock',
@@ -191,4 +224,80 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   lspTypeScript: true,
   lspJavaCommand: '',
+  models: {},
+  openaiBaseUrl: 'https://api.openai.com/v1',
+  ollamaBaseUrl: 'http://localhost:11434',
+  inlineCompletions: true,
+  completionModel: '',
+  sshHosts: [],
 };
+
+export type ChatMode = 'ask' | 'agent';
+
+export interface Mention {
+  kind: 'file' | 'folder' | 'symbol';
+  value: string;
+  label: string;
+}
+
+export interface ChatStep {
+  id: string;
+  kind: 'user' | 'assistant' | 'tool' | 'edit' | 'error' | 'status';
+  text: string;
+  tool?: string;
+  detail?: string;
+  ok?: boolean;
+  time: number;
+}
+
+export type ChatEvent =
+  | { type: 'step'; sessionId: string; step: ChatStep }
+  | { type: 'state'; sessionId: string; running: boolean }
+  | { type: 'edits'; sessionId: string; proposal: Proposal | null };
+
+export interface SymbolHit {
+  name: string;
+  kind: string;
+  file: string;
+  line: number;
+  repo: string;
+}
+
+export type TestFramework = 'vitest' | 'jest' | 'mocha' | 'pytest' | 'cargo' | 'go' | 'gradle' | 'maven';
+
+export interface TestProject {
+  repo: string;
+  root: string;
+  framework: TestFramework;
+}
+
+export interface TestItem {
+  id: string;
+  framework: TestFramework;
+  root: string;
+  file: string;
+  name: string;
+  fullName: string;
+  segments?: string[];
+  line: number;
+}
+
+export type TestStatus = 'passed' | 'failed' | 'skipped';
+
+export interface TestResult {
+  fullName: string;
+  file?: string;
+  status: TestStatus;
+  message?: string;
+  durationMs?: number;
+}
+
+export interface TestRunResult {
+  framework: TestFramework;
+  root: string;
+  command: string;
+  exitCode: number | null;
+  results: TestResult[];
+  output: string;
+  cancelled: boolean;
+}

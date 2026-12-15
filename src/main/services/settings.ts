@@ -1,17 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { safeStorage } from 'electron';
-import { DEFAULT_SETTINGS, type PublicSettings, type Settings } from '../../shared/types';
+import { DEFAULT_SETTINGS, PROVIDERS, type ProviderName, type PublicSettings, type Settings } from '../../shared/types';
 
 export class SettingsStore {
   private settings: Settings;
   private readonly file: string;
-  private readonly keyFile: string;
+  private readonly dir: string;
 
   constructor(dir: string) {
     fs.mkdirSync(dir, { recursive: true });
     this.file = path.join(dir, 'settings.json');
-    this.keyFile = path.join(dir, 'key.bin');
+    this.dir = dir;
     this.settings = { ...DEFAULT_SETTINGS };
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
@@ -24,36 +24,43 @@ export class SettingsStore {
     return structuredClone(this.settings);
   }
 
+  keyFile(provider: ProviderName = this.settings.provider): string {
+    return path.join(this.dir, provider === 'gemini' ? 'key.bin' : `key-${provider}.bin`);
+  }
+
   getPublic(): PublicSettings {
-    return { ...this.get(), hasApiKey: fs.existsSync(this.keyFile), encryptionAvailable: safeStorage.isEncryptionAvailable() };
+    const keys = Object.fromEntries(PROVIDERS.map((p) => [p.id, fs.existsSync(this.keyFile(p.id))])) as Record<ProviderName, boolean>;
+    return { ...this.get(), hasApiKey: keys[this.settings.provider], keys, encryptionAvailable: safeStorage.isEncryptionAvailable() };
   }
 
   update(patch: Partial<Settings>): Settings {
     this.settings = sanitize({ ...this.settings, ...patch });
+    this.settings.models = { ...this.settings.models, [this.settings.provider]: this.settings.model };
     fs.writeFileSync(this.file, JSON.stringify(this.settings, null, 2));
     return this.get();
   }
 
-  setApiKey(key: string): void {
+  setApiKey(key: string, provider: ProviderName = this.settings.provider): void {
     const trimmed = key.trim();
     if (!trimmed) throw new Error('API key is empty');
     if (!safeStorage.isEncryptionAvailable()) {
       throw new Error('OS-level encryption is not available, so the key was not stored.');
     }
-    fs.writeFileSync(this.keyFile, safeStorage.encryptString(trimmed));
+    fs.writeFileSync(this.keyFile(provider), safeStorage.encryptString(trimmed));
   }
 
-  getApiKey(): string | undefined {
-    if (!fs.existsSync(this.keyFile)) return undefined;
+  getApiKey(provider: ProviderName = this.settings.provider): string | undefined {
+    const file = this.keyFile(provider);
+    if (!fs.existsSync(file)) return undefined;
     try {
-      return safeStorage.decryptString(fs.readFileSync(this.keyFile));
+      return safeStorage.decryptString(fs.readFileSync(file));
     } catch {
       return undefined;
     }
   }
 
-  clearApiKey(): void {
-    fs.rmSync(this.keyFile, { force: true });
+  clearApiKey(provider: ProviderName = this.settings.provider): void {
+    fs.rmSync(this.keyFile(provider), { force: true });
   }
 }
 
@@ -63,7 +70,7 @@ function sanitize(s: Settings): Settings {
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
   };
   return {
-    provider: s.provider === 'gemini' ? 'gemini' : 'mock',
+    provider: PROVIDERS.some((p) => p.id === s.provider) ? s.provider : 'mock',
     model: typeof s.model === 'string' && s.model.trim() ? s.model.trim() : DEFAULT_SETTINGS.model,
     concurrency: clamp(s.concurrency, 1, 16, DEFAULT_SETTINGS.concurrency),
     maxSteps: clamp(s.maxSteps, 2, 60, DEFAULT_SETTINGS.maxSteps),
@@ -75,7 +82,23 @@ function sanitize(s: Settings): Settings {
     pricing: sanitizePricing(s.pricing),
     lspTypeScript: s.lspTypeScript !== false,
     lspJavaCommand: typeof s.lspJavaCommand === 'string' ? s.lspJavaCommand.trim() : '',
+    models: sanitizeModels(s.models),
+    openaiBaseUrl: typeof s.openaiBaseUrl === 'string' && s.openaiBaseUrl.trim() ? s.openaiBaseUrl.trim() : DEFAULT_SETTINGS.openaiBaseUrl,
+    ollamaBaseUrl: typeof s.ollamaBaseUrl === 'string' && s.ollamaBaseUrl.trim() ? s.ollamaBaseUrl.trim() : DEFAULT_SETTINGS.ollamaBaseUrl,
+    inlineCompletions: s.inlineCompletions !== false,
+    completionModel: typeof s.completionModel === 'string' ? s.completionModel.trim() : '',
+    sshHosts: Array.isArray(s.sshHosts) ? s.sshHosts.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()) : [],
   };
+}
+
+function sanitizeModels(m: unknown): Settings['models'] {
+  const out: Settings['models'] = {};
+  if (!m || typeof m !== 'object') return out;
+  for (const p of PROVIDERS) {
+    const v = (m as Record<string, unknown>)[p.id];
+    if (typeof v === 'string' && v.trim()) out[p.id] = v.trim();
+  }
+  return out;
 }
 
 function sanitizePricing(p: unknown): Settings['pricing'] {

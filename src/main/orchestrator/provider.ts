@@ -23,11 +23,12 @@ export type ChatMessage =
   | { role: 'tool'; results: ToolResult[] };
 
 export interface GenerateRequest {
-  agent: 'planner' | 'worker';
+  agent: 'planner' | 'worker' | 'chat' | 'complete' | 'inline-edit' | 'rename';
   taskId?: string;
   system: string;
   messages: ChatMessage[];
   tools: ToolSpec[];
+  maxTokens?: number;
   signal?: AbortSignal;
 }
 

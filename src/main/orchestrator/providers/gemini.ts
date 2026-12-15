@@ -47,15 +47,18 @@ export class GeminiProvider implements ModelProvider {
           contents: toContents(req.messages),
           config: {
             systemInstruction: req.system,
-            tools: [
-              {
-                functionDeclarations: req.tools.map((t) => ({
-                  name: t.name,
-                  description: t.description,
-                  parametersJsonSchema: t.parameters,
-                })),
-              },
-            ],
+            tools: req.tools.length
+              ? [
+                  {
+                    functionDeclarations: req.tools.map((t) => ({
+                      name: t.name,
+                      description: t.description,
+                      parametersJsonSchema: t.parameters,
+                    })),
+                  },
+                ]
+              : undefined,
+            maxOutputTokens: req.maxTokens,
             abortSignal: req.signal,
           },
         });

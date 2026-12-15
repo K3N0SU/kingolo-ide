@@ -116,7 +116,7 @@ function lastToolResults(messages: ChatMessage[]): ToolResult[] {
   return [];
 }
 
-const TODO_FIXES: Array<[RegExp, string]> = [
+export const TODO_FIXES: Array<[RegExp, string]> = [
   [
     /const TODO = 'load the cart from the API service instead of a constant';\n/,
     'export async function loadCart(fetchImpl = fetch) {\n' +
