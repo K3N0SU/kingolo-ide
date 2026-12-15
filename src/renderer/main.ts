@@ -762,7 +762,6 @@ const EDITOR_KEYS: Array<{ label: string; keys: string }> = [
   { label: 'Format document', keys: 'Shift+Alt+F' },
   { label: 'Go to symbol in file', keys: 'Ctrl+Shift+O' },
   { label: 'Toggle breakpoint', keys: 'F9' },
-  { label: 'Save', keys: 'Ctrl+S' },
   { label: 'Find', keys: 'Ctrl+F' },
   { label: 'Replace', keys: 'Ctrl+H' },
   { label: 'Add cursor above or below', keys: 'Ctrl+Alt+Up' },
@@ -884,7 +883,7 @@ function allCommands(): Cmd[] {
     { id: 'chat.agent', category: 'Chat', label: 'Switch chat to agent mode', keys: 'Ctrl+Alt+3', run: () => setChatMode('agent') },
     { id: 'chat.act', category: 'Chat', label: 'Act on the plan', keys: 'Ctrl+Shift+Enter', run: () => chat.actOnPlan() },
     { id: 'chat.new', category: 'Chat', label: 'New chat', keys: 'Ctrl+Alt+N', run: () => (chat.el.querySelector('[title^="New chat"]') as HTMLButtonElement | null)?.click() },
-    { id: 'chat.attach', category: 'Chat', label: 'Attach the current file to the chat', keys: 'Ctrl+Alt+Shift+M', run: () => { const f = editor.activePath; if (f) chat.addMention({ kind: 'file', value: f, label: basename(f) }); showRight('chat'); } },
+    { id: 'chat.attach', category: 'Chat', label: 'Attach the current file to the chat', keys: 'Ctrl+Alt+P', run: () => { const f = editor.activePath; if (f) chat.addMention({ kind: 'file', value: f, label: basename(f) }); showRight('chat'); } },
     { id: 'chat.memory', category: 'Chat', label: 'Edit project memory', keys: 'Ctrl+Alt+E', run: openMemory },
     { id: 'chat.rollback', category: 'Chat', label: 'Roll back to the latest checkpoint', keys: 'Ctrl+Alt+Shift+Z', run: rollbackLatest },
     { id: 'chat.review', category: 'Chat', label: 'Review proposed edits side by side', keys: 'Ctrl+Alt+V', run: async () => { const p = await api().chat.proposal(chat.id); if (p && p.status === 'pending') openChatReview(p, chat.id); else toast('No proposed edits to review'); } },
@@ -912,7 +911,7 @@ function allCommands(): Cmd[] {
     { id: 'debug.clearBps', category: 'Debugging', label: 'Remove all breakpoints', keys: 'Ctrl+Alt+Shift+F9', run: () => debug.removeAllBreakpoints() },
     { id: 'deobf.file', category: 'Reverse engineering', label: 'Deobfuscate the current JavaScript file', keys: 'Ctrl+Alt+D', run: () => openDeobf() },
     { id: 'deobf.scratch', category: 'Reverse engineering', label: 'Open the deobfuscation workbench', keys: 'Ctrl+Alt+B', run: () => openDeobf('') },
-    { id: 'deobf.class', category: 'Reverse engineering', label: 'Open a Java class file', keys: 'Ctrl+Alt+Shift+J', run: async () => { const files = (await api().files.list()).filter(isClassFile); if (!files.length) return toast('No .class files in the workspace'); const f = await quickPick({ placeholder: 'Java class file', items: files.map((x) => ({ label: basename(x), detail: relPath(x), value: x })) }); if (f) openJavaClass(f); } },
+    { id: 'deobf.class', category: 'Reverse engineering', label: 'Open a Java class file', keys: 'Ctrl+Alt+Shift+Y', run: async () => { const files = (await api().files.list()).filter(isClassFile); if (!files.length) return toast('No .class files in the workspace'); const f = await quickPick({ placeholder: 'Java class file', items: files.map((x) => ({ label: basename(x), detail: relPath(x), value: x })) }); if (f) openJavaClass(f); } },
     { id: 'terminal.new', category: 'Terminal', label: 'New terminal (local, dev container or SSH)', keys: 'Ctrl+Shift+`', run: newTerminal },
     { id: 'agents.run', category: 'Jobs', label: 'Run the current job prompt', keys: 'Ctrl+Alt+A', run: () => agents.start() },
     { id: 'agents.cancel', category: 'Jobs', label: 'Cancel the current job', keys: 'Ctrl+Alt+Q', run: () => agents.cancelCurrent() },
@@ -938,7 +937,7 @@ function buildRouter(): void {
   for (const c of allCommands()) if (c.keys) router.add(c.keys, c.id, c.when);
 }
 window.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || document.querySelector('.palette-backdrop')) return;
+  if (e.defaultPrevented || e.getModifierState('AltGraph') || document.querySelector('.palette-backdrop')) return;
   const inField = (e.target as HTMLElement)?.closest?.('input, textarea, select, .monaco-editor, .xterm');
   if (inField && !e.ctrlKey && !e.altKey && !e.metaKey && !/^F\d+$/.test(e.key) && e.key !== 'Escape') return;
   const { matched, consumed } = router.feed(e);
