@@ -4,11 +4,16 @@ import { stringArrayDecode, stringArrayCleanup } from './stringArray';
 import { constantFoldPass } from './constantFold';
 import { deadCodePass } from './deadCode';
 import { proxyFunctionsPass } from './proxyFunctions';
+import { unflattenPass } from './unflatten';
+import { unpackPass } from './unpack';
 
 export { collectRenameCandidates, applyRenames, type RenameCandidate } from './rename';
 export { resolveSourceMap, findSourceMapUrl, type MappedSource } from './sourceMap';
+export { splitBundle, type BundleKind, type BundleModule, type BundleSplit } from './bundle';
+export { parseClassFile, disassemble, decompileWithJar, type ClassFile } from './javaClass';
+export { hexDump, hexRows, type HexRow } from './hex';
 
-export type DeobfPass = 'normalize' | 'stringArray' | 'constantFold' | 'deadCode' | 'proxyFunctions' | 'beautify';
+export type DeobfPass = 'unpack' | 'unflatten' | 'normalize' | 'stringArray' | 'constantFold' | 'deadCode' | 'proxyFunctions' | 'beautify';
 
 export interface DeobfStep {
   pass: DeobfPass | string;
@@ -21,11 +26,13 @@ export interface DeobfResult {
   warnings: string[];
 }
 
-const ALL_PASSES: DeobfPass[] = ['normalize', 'stringArray', 'constantFold', 'deadCode', 'proxyFunctions', 'beautify'];
-const LOOP_ORDER: DeobfPass[] = ['normalize', 'stringArray', 'proxyFunctions', 'constantFold', 'deadCode'];
+const ALL_PASSES: DeobfPass[] = ['unpack', 'normalize', 'stringArray', 'constantFold', 'unflatten', 'deadCode', 'proxyFunctions', 'beautify'];
+const LOOP_ORDER: DeobfPass[] = ['unpack', 'normalize', 'stringArray', 'proxyFunctions', 'constantFold', 'unflatten', 'deadCode'];
 
 function runPass(pass: DeobfPass, ast: t.File, warnings: string[]): number {
   switch (pass) {
+    case 'unpack': return unpackPass(ast, warnings);
+    case 'unflatten': return unflattenPass(ast);
     case 'normalize': return normalizePass(ast);
     case 'stringArray': return stringArrayDecode(ast, warnings);
     case 'constantFold': return constantFoldPass(ast);
