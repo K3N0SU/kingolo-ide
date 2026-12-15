@@ -68,13 +68,13 @@ export function mockRenames(candidatesJson: string): Record<string, string> {
   return out;
 }
 
-function testCommand(root: string): string {
+function testCommand(root: string): string | null {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     if (pkg.scripts?.test) return 'npm test';
   } catch {
   }
-  return 'node --version';
+  return null;
 }
 
 export class MockAssistProvider implements ModelProvider {
@@ -139,7 +139,9 @@ export class MockAssistProvider implements ModelProvider {
       }
       if (step === 3 && agentMode) {
         const folder = this.workspace.byName(state.repo ?? repo);
-        return this.turn('Running the tests to check the change.', { name: 'run_command', args: { repo: state.repo, command: testCommand(folder?.root ?? '') } });
+        const command = testCommand(folder?.root ?? '');
+        if (!command) return this.turn(`Done. I resolved the TODO in ${state.file}. This repo has no test script, so there was nothing to run.`);
+        return this.turn('Running the tests to check the change.', { name: 'run_command', args: { repo: state.repo, command } });
       }
       if (agentMode) {
         const code = out.exitCode;
