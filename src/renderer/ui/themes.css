@@ -1,0 +1,363 @@
+#app {
+  height: calc(100vh / var(--ui-zoom, 1));
+}
+
+body[data-theme='glass'] {
+  --bg-0: rgba(9, 11, 28, 0.62);
+  --bg-1: rgba(16, 19, 44, 0.48);
+  --bg-2: rgba(20, 24, 54, 0.42);
+  --bg-3: rgba(34, 38, 82, 0.55);
+  --bg-4: rgba(52, 58, 110, 0.55);
+  --bg-5: rgba(72, 80, 140, 0.6);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text: #e6e9f5;
+  --text-dim: #a3abc6;
+  --text-faint: #6d7699;
+  --accent: #8fa8ff;
+  --accent-strong: #6f8bff;
+  --accent-soft: rgba(143, 168, 255, 0.16);
+  --violet: #c3a6ff;
+  color-scheme: dark;
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(111, 139, 255, 0.32), transparent 60%),
+    radial-gradient(900px 600px at 105% 110%, rgba(168, 108, 255, 0.3), transparent 60%),
+    linear-gradient(140deg, #0a0c24 0%, #141236 45%, #1d1240 100%);
+  background-attachment: fixed;
+}
+html:has(body[data-theme='glass']) {
+  background: #0a0c24;
+}
+body[data-theme='glass'] .titlebar,
+body[data-theme='glass'] .activitybar,
+body[data-theme='glass'] .sidebar,
+body[data-theme='glass'] .panel,
+body[data-theme='glass'] .agents,
+body[data-theme='glass'] .chat,
+body[data-theme='glass'] .right-tabs,
+body[data-theme='glass'] .tabs,
+body[data-theme='glass'] .statusbar,
+body[data-theme='glass'] .center,
+body[data-theme='glass'] .view-host,
+body[data-theme='glass'] .deobf {
+  backdrop-filter: blur(18px) saturate(140%);
+}
+body[data-theme='glass'] .modal,
+body[data-theme='glass'] .palette,
+body[data-theme='glass'] .toast,
+body[data-theme='glass'] .inline-edit-box {
+  background: rgba(24, 26, 62, 0.82);
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(24px) saturate(150%);
+}
+body[data-theme='glass'] .modal-backdrop,
+body[data-theme='glass'] .palette-backdrop {
+  background: rgba(6, 6, 20, 0.35);
+  backdrop-filter: blur(6px);
+}
+body[data-theme='glass'] .btn.primary {
+  box-shadow: 0 0 0 1px rgba(143, 168, 255, 0.35), 0 4px 18px rgba(111, 139, 255, 0.35);
+}
+body[data-theme='glass'] .btn.primary:hover {
+  background: #82a0ff;
+}
+body[data-theme='glass'] .input:focus,
+body[data-theme='glass'] .composer:focus-within {
+  border-color: rgba(143, 168, 255, 0.7);
+  box-shadow: 0 0 0 3px rgba(143, 168, 255, 0.14), 0 0 16px rgba(111, 139, 255, 0.25);
+}
+body[data-theme='glass'] .tab.active {
+  box-shadow: inset 0 -2px 0 var(--accent), 0 6px 18px -8px rgba(111, 139, 255, 0.6);
+}
+body[data-theme='glass'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+body[data-theme='glass'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+body[data-theme='glass'] .xterm .xterm-screen,
+body[data-theme='glass'] .terminal-host .xterm,
+body[data-theme='glass'] .terminal-host .xterm-viewport {
+  background: transparent;
+}
+body[data-theme='glass'] .monaco-editor,
+body[data-theme='glass'] .monaco-editor .monaco-editor-background,
+body[data-theme='glass'] .monaco-editor-background,
+body[data-theme='glass'] .monaco-editor .margin,
+body[data-theme='glass'] .monaco-editor .inputarea.ime-input,
+body[data-theme='glass'] .monaco-diff-editor .diffOverview {
+  background-color: transparent !important;
+}
+body[data-theme='glass'] .monaco-editor .suggest-widget,
+body[data-theme='glass'] .monaco-editor .monaco-hover,
+body[data-theme='glass'] .monaco-editor .find-widget,
+body[data-theme='glass'] .monaco-editor .parameter-hints-widget {
+  backdrop-filter: blur(18px) saturate(140%);
+  border-radius: 8px;
+}
+
+body[data-theme='daylight'] {
+  --bg-0: #e9ecf2;
+  --bg-1: #f3f5f9;
+  --bg-2: #ffffff;
+  --bg-3: #eef1f6;
+  --bg-4: #e3e7ee;
+  --bg-5: #d6dce6;
+  --border: #dde2ea;
+  --border-strong: #c8cfdb;
+  --text: #1d2330;
+  --text-dim: #5a6478;
+  --text-faint: #8a93a6;
+  --accent: #2f6fe4;
+  --accent-strong: #2a62cc;
+  --accent-soft: rgba(47, 111, 228, 0.12);
+  --green: #1f8a4c;
+  --green-soft: rgba(31, 138, 76, 0.12);
+  --red: #c8324f;
+  --red-soft: rgba(200, 50, 79, 0.11);
+  --amber: #a86a0c;
+  --amber-soft: rgba(168, 106, 12, 0.12);
+  --violet: #7c4dff;
+  color-scheme: light;
+}
+html:has(body[data-theme='daylight']) {
+  background: #f3f5f9;
+  color-scheme: light;
+}
+body[data-theme='daylight'] ::-webkit-scrollbar-thumb {
+  background: #c5ccd8;
+}
+body[data-theme='daylight'] ::-webkit-scrollbar-thumb:hover {
+  background: #aab3c3;
+}
+body[data-theme='daylight'] .logo,
+body[data-theme='daylight'] .tree-row.selected,
+body[data-theme='daylight'] .tab.active,
+body[data-theme='daylight'] .agents-title,
+body[data-theme='daylight'] .run-request,
+body[data-theme='daylight'] .modal-title,
+body[data-theme='daylight'] .approval-detail,
+body[data-theme='daylight'] .review-title {
+  color: var(--text);
+}
+body[data-theme='daylight'] .logo-mark {
+  color: #ffffff;
+  background: linear-gradient(135deg, #2f6fe4, #7c4dff);
+}
+body[data-theme='daylight'] .tree-row {
+  color: #2f3747;
+}
+body[data-theme='daylight'] .tree-row .ico.folder {
+  color: #6b7894;
+}
+body[data-theme='daylight'] .ico.ext-ts,
+body[data-theme='daylight'] .ico.ext-tsx {
+  color: #2f74d0;
+}
+body[data-theme='daylight'] .ico.ext-js,
+body[data-theme='daylight'] .ico.ext-mjs,
+body[data-theme='daylight'] .ico.ext-cjs {
+  color: #a8840a;
+}
+body[data-theme='daylight'] .ico.ext-json {
+  color: #a86d1f;
+}
+body[data-theme='daylight'] .ico.ext-md {
+  color: #13897a;
+}
+body[data-theme='daylight'] .lang-typescript {
+  background: #2f74d0;
+}
+body[data-theme='daylight'] .lang-javascript {
+  background: #c9a10f;
+}
+body[data-theme='daylight'] .lang-json {
+  background: #a86d1f;
+}
+body[data-theme='daylight'] .lang-markdown {
+  background: #13897a;
+}
+body[data-theme='daylight'] .empty-mark {
+  color: #c3cad8;
+}
+body[data-theme='daylight'] .empty-title {
+  color: #8a93a6;
+}
+body[data-theme='daylight'] .audit-row {
+  border-bottom-color: var(--border);
+}
+body[data-theme='daylight'] .badge.gemini,
+body[data-theme='daylight'] .pill.status-running,
+body[data-theme='daylight'] .pill.status-planning,
+body[data-theme='daylight'] .seg-btn.active {
+  color: #2a55b8;
+}
+body[data-theme='daylight'] .badge.gemini {
+  border-color: rgba(47, 111, 228, 0.35);
+}
+body[data-theme='daylight'] .composer:focus-within,
+body[data-theme='daylight'] .input:focus {
+  border-color: rgba(47, 111, 228, 0.65);
+  box-shadow: 0 0 0 3px rgba(47, 111, 228, 0.12);
+}
+body[data-theme='daylight'] .toggle .track::after {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 30, 50, 0.3);
+}
+body[data-theme='daylight'] .toggle input:checked + .track {
+  background: rgba(168, 106, 12, 0.35);
+}
+body[data-theme='daylight'] .graph-wrap {
+  background: radial-gradient(circle at 1px 1px, #d3d9e4 1px, transparent 0) 0 0 / 14px 14px, var(--bg-2);
+}
+body[data-theme='daylight'] .graph .edge {
+  stroke: #b9c1cf;
+}
+body[data-theme='daylight'] .graph .node-title {
+  fill: var(--text);
+}
+body[data-theme='daylight'] .log-time,
+body[data-theme='daylight'] .diff-line .ln {
+  color: #9aa3b5;
+}
+body[data-theme='daylight'] .log-line.agent .log-text {
+  color: #6b3fd4;
+}
+body[data-theme='daylight'] .log-line.tool .log-text {
+  color: #2f63c8;
+}
+body[data-theme='daylight'] .log-line.stdout .log-text {
+  color: #2b3240;
+}
+body[data-theme='daylight'] .log-line.stderr .log-text,
+body[data-theme='daylight'] .test-message {
+  color: #b3263f;
+}
+body[data-theme='daylight'] .btn.primary:hover {
+  background: #3a74e0;
+}
+body[data-theme='daylight'] .modal-backdrop {
+  background: rgba(30, 40, 60, 0.28);
+}
+body[data-theme='daylight'] .palette-backdrop {
+  background: rgba(30, 40, 60, 0.16);
+}
+body[data-theme='daylight'] .modal,
+body[data-theme='daylight'] .palette,
+body[data-theme='daylight'] .toast,
+body[data-theme='daylight'] .inline-edit-box {
+  background: #ffffff;
+  box-shadow: 0 16px 44px rgba(30, 40, 60, 0.18);
+}
+body[data-theme='daylight'] .toast.error {
+  color: #b3263f;
+  border-color: rgba(200, 50, 79, 0.45);
+}
+body[data-theme='daylight'] .title-search:hover {
+  border-color: #b6bfcd;
+}
+body[data-theme='daylight'] .hunk-head .mono {
+  color: #4a63a0;
+}
+body[data-theme='daylight'] .diff-line.add {
+  background: rgba(31, 138, 76, 0.1);
+}
+body[data-theme='daylight'] .diff-line.add .code {
+  color: #17693a;
+}
+body[data-theme='daylight'] .diff-line.del {
+  background: rgba(200, 50, 79, 0.09);
+}
+body[data-theme='daylight'] .diff-line.del .code,
+body[data-theme='daylight'] .inline-edit-removed {
+  color: #a3243c;
+}
+body[data-theme='daylight'] .proposal-card,
+body[data-theme='daylight'] .chat-edits {
+  border-color: rgba(47, 111, 228, 0.3);
+}
+body[data-theme='daylight'] .spinner {
+  border-color: rgba(47, 111, 228, 0.25);
+  border-top-color: var(--accent);
+}
+
+body[data-theme='contrast'] {
+  --bg-0: #000000;
+  --bg-1: #000000;
+  --bg-2: #050505;
+  --bg-3: #0d0d0d;
+  --bg-4: #1a1a1a;
+  --bg-5: #2b2b2b;
+  --border: #5c6370;
+  --border-strong: #9aa4b5;
+  --text: #ffffff;
+  --text-dim: #d6dbe4;
+  --text-faint: #aab2c0;
+  --accent: #4fc3ff;
+  --accent-strong: #4fc3ff;
+  --accent-soft: rgba(79, 195, 255, 0.2);
+  --green: #7dff9b;
+  --green-soft: rgba(125, 255, 155, 0.16);
+  --red: #ff6b81;
+  --red-soft: rgba(255, 107, 129, 0.16);
+  --amber: #ffd60a;
+  --amber-soft: rgba(255, 214, 10, 0.16);
+  --violet: #d7b8ff;
+  color-scheme: dark;
+}
+html:has(body[data-theme='contrast']) {
+  background: #000000;
+}
+body[data-theme='contrast'] :focus-visible {
+  outline: 2px solid #ffd60a !important;
+  outline-offset: 2px;
+}
+body[data-theme='contrast'] .input:focus,
+body[data-theme='contrast'] .composer:focus-within {
+  border-color: #ffd60a;
+  box-shadow: 0 0 0 2px #ffd60a;
+}
+body[data-theme='contrast'] .btn,
+body[data-theme='contrast'] .input,
+body[data-theme='contrast'] .modal,
+body[data-theme='contrast'] .palette,
+body[data-theme='contrast'] .toast {
+  border-width: 1px;
+  border-color: var(--border-strong);
+}
+body[data-theme='contrast'] .btn.primary {
+  color: #000000;
+  font-weight: 600;
+}
+body[data-theme='contrast'] .btn.primary:hover {
+  background: #8fd8ff;
+}
+body[data-theme='contrast'] .tab.active {
+  box-shadow: inset 0 -3px 0 #ffd60a;
+}
+body[data-theme='contrast'] .tree-row.selected {
+  outline: 1px solid #ffd60a;
+  outline-offset: -1px;
+}
+body[data-theme='contrast'] .empty-mark,
+body[data-theme='contrast'] .empty-title,
+body[data-theme='contrast'] .log-time,
+body[data-theme='contrast'] .diff-line .ln {
+  color: #aab2c0;
+}
+body[data-theme='contrast'] .tree-row {
+  color: #ffffff;
+}
+body[data-theme='contrast'] .graph .edge {
+  stroke: #9aa4b5;
+}
+body[data-theme='contrast'] ::-webkit-scrollbar-thumb {
+  background: #6b7280;
+}
+body[data-theme='contrast'] ::-webkit-scrollbar-thumb:hover {
+  background: #9aa4b5;
+}
+body[data-theme='contrast'] .modal-backdrop,
+body[data-theme='contrast'] .palette-backdrop {
+  background: rgba(0, 0, 0, 0.75);
+}
