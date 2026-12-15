@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { safeStorage } from 'electron';
+import { sanitizeSettings as sanitize } from '../../shared/settingsSanitize';
 import { DEFAULT_SETTINGS, PROVIDERS, type ProviderName, type PublicSettings, type Settings } from '../../shared/types';
 
 export class SettingsStore {
@@ -64,50 +65,3 @@ export class SettingsStore {
   }
 }
 
-function sanitize(s: Settings): Settings {
-  const clamp = (v: unknown, lo: number, hi: number, d: number) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
-  };
-  return {
-    provider: PROVIDERS.some((p) => p.id === s.provider) ? s.provider : 'mock',
-    model: typeof s.model === 'string' && s.model.trim() ? s.model.trim() : DEFAULT_SETTINGS.model,
-    concurrency: clamp(s.concurrency, 1, 16, DEFAULT_SETTINGS.concurrency),
-    maxSteps: clamp(s.maxSteps, 2, 60, DEFAULT_SETTINGS.maxSteps),
-    maxAttempts: clamp(s.maxAttempts, 1, 5, DEFAULT_SETTINGS.maxAttempts),
-    dryRun: Boolean(s.dryRun),
-    workspaceFolders: Array.isArray(s.workspaceFolders) ? s.workspaceFolders.filter((f) => typeof f === 'string') : [],
-    alwaysAllowShell: Array.isArray(s.alwaysAllowShell) ? s.alwaysAllowShell.filter((f) => typeof f === 'string') : [],
-    isolation: s.isolation === 'worktree' ? 'worktree' : 'none',
-    pricing: sanitizePricing(s.pricing),
-    lspTypeScript: s.lspTypeScript !== false,
-    lspJavaCommand: typeof s.lspJavaCommand === 'string' ? s.lspJavaCommand.trim() : '',
-    models: sanitizeModels(s.models),
-    openaiBaseUrl: typeof s.openaiBaseUrl === 'string' && s.openaiBaseUrl.trim() ? s.openaiBaseUrl.trim() : DEFAULT_SETTINGS.openaiBaseUrl,
-    ollamaBaseUrl: typeof s.ollamaBaseUrl === 'string' && s.ollamaBaseUrl.trim() ? s.ollamaBaseUrl.trim() : DEFAULT_SETTINGS.ollamaBaseUrl,
-    inlineCompletions: s.inlineCompletions !== false,
-    completionModel: typeof s.completionModel === 'string' ? s.completionModel.trim() : '',
-    sshHosts: Array.isArray(s.sshHosts) ? s.sshHosts.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()) : [],
-  };
-}
-
-function sanitizeModels(m: unknown): Settings['models'] {
-  const out: Settings['models'] = {};
-  if (!m || typeof m !== 'object') return out;
-  for (const p of PROVIDERS) {
-    const v = (m as Record<string, unknown>)[p.id];
-    if (typeof v === 'string' && v.trim()) out[p.id] = v.trim();
-  }
-  return out;
-}
-
-function sanitizePricing(p: unknown): Settings['pricing'] {
-  const out: Settings['pricing'] = {};
-  if (!p || typeof p !== 'object') return { ...DEFAULT_SETTINGS.pricing };
-  for (const [model, v] of Object.entries(p as Record<string, { input?: unknown; output?: unknown }>)) {
-    const input = Number(v?.input);
-    const output = Number(v?.output);
-    if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) out[model] = { input, output };
-  }
-  return out;
-}
